@@ -58,51 +58,102 @@ func NewConsumer(brokers []string, topic, groupID, dlqTopic string) *Consumer {
 	return c
 }
 
+// P11 micro-batching: events keep their per-event business semantics (one PG
+// transaction each, poison DLQ per event, fail-stop unchanged) — only the
+// transport offset commits are amortized: a fetch window drains up to
+// batchMaxMessages messages and their offsets commit in ONE rpc. A fail-stop
+// mid-batch commits nothing; replay deduplicates via receipts (docs/04 §2).
+const (
+	batchMaxMessages = 64
+	batchWindow      = 20 * time.Millisecond
+)
+
 // Run consumes until ctx is done.
 func (c *Consumer) Run(ctx context.Context, handle func(context.Context, processor.IncomingMessage) error) error {
 	logx.CtxInfo(ctx, "consumer loop started",
 		"topic", c.reader.Config().Topic, "group", c.reader.Config().GroupID)
 	for {
-		msg, err := c.reader.FetchMessage(ctx)
+		batch, err := c.fetchBatch(ctx)
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil // graceful shutdown
 			}
 			return fmt.Errorf("fetch: %w", err)
 		}
-		hdrs := make(map[string]string, len(msg.Headers))
-		for _, h := range msg.Headers {
-			hdrs[h.Key] = string(h.Value)
+		for i := range batch {
+			in := toIncoming(batch[i])
+			// P9-OBS-03: lag is sampled per fetch (<=500ms); -1 means the
+			// client has not resolved the high-water mark yet.
+			if stats := c.reader.Stats(); stats.Lag >= 0 {
+				consumerLag.WithLabelValues(in.Topic, c.reader.Config().GroupID).Set(float64(stats.Lag))
+			}
+			if err := c.handleWithRetry(ctx, in, handle); err != nil {
+				if ctx.Err() != nil {
+					return nil
+				}
+				// Transient failure exhausted retries: fail-stop WITHOUT
+				// committing anything in this batch — redelivery after restart
+				// preserves at-least-once, and events applied earlier in the
+				// batch deduplicate via receipts.
+				return fmt.Errorf("handle topic=%s partition=%d offset=%d (uncommitted, will replay): %w",
+					in.Topic, in.Partition, in.Offset, err)
+			}
 		}
-		in := processor.IncomingMessage{
-			Key: string(msg.Key), Headers: hdrs, Value: msg.Value,
-			Topic: msg.Topic, Partition: msg.Partition, Offset: msg.Offset,
-		}
-		// P9-OBS-03: lag is sampled per fetch (<=500ms); -1 means the client
-		// has not resolved the high-water mark yet.
-		if stats := c.reader.Stats(); stats.Lag >= 0 {
-			consumerLag.WithLabelValues(msg.Topic, c.reader.Config().GroupID).Set(float64(stats.Lag))
-		}
-
-		if err := c.handleWithRetry(ctx, in, handle); err != nil {
+		if err := c.reader.CommitMessages(ctx, batch...); err != nil {
 			if ctx.Err() != nil {
 				return nil
 			}
-			// Transient failure exhausted retries: fail-stop WITHOUT
-			// committing — redelivery after restart preserves at-least-once.
-			return fmt.Errorf("handle topic=%s partition=%d offset=%d (uncommitted, will replay): %w",
-				msg.Topic, msg.Partition, msg.Offset, err)
-		}
-		if err := c.reader.CommitMessages(ctx, msg); err != nil {
-			if ctx.Err() != nil {
-				return nil
-			}
-			// Business side committed, offset did not: replay is expected and
+			// Business side committed, offsets did not: replay is expected and
 			// absorbed by receipts (T-007). Keep consuming.
-			logx.CtxError(ctx, "offset commit failed after applied event; replay will be deduplicated",
-				logx.ErrKey, err, "topic", msg.Topic, "partition", msg.Partition, "offset", msg.Offset)
+			logx.CtxError(ctx, "offset commit failed after applied events; replay will be deduplicated",
+				logx.ErrKey, err, "topic", c.reader.Config().Topic,
+				"count", len(batch), "last_offset", batch[len(batch)-1].Offset)
 		}
 	}
+}
+
+// toIncoming converts a fetched kafka message to the transport-neutral unit.
+func toIncoming(msg kafka.Message) processor.IncomingMessage {
+	hdrs := make(map[string]string, len(msg.Headers))
+	for _, h := range msg.Headers {
+		hdrs[h.Key] = string(h.Value)
+	}
+	return processor.IncomingMessage{
+		Key: string(msg.Key), Headers: hdrs, Value: msg.Value,
+		Topic: msg.Topic, Partition: msg.Partition, Offset: msg.Offset,
+	}
+}
+
+// fetchBatch drains up to batchMaxMessages within batchWindow of the first
+// message. Each subsequent fetch carries the remaining window as its context
+// deadline, so an empty buffer ends the batch promptly; a fetch cancelled at
+// the window boundary never loses an already-buffered message (kafka-go keeps
+// it for the next call). The first fetch blocks unbounded — that IS the idle
+// wait, same as before batching.
+func (c *Consumer) fetchBatch(ctx context.Context) ([]kafka.Message, error) {
+	first, err := c.reader.FetchMessage(ctx)
+	if err != nil {
+		return nil, err
+	}
+	batch := []kafka.Message{first}
+	deadline := time.Now().Add(batchWindow)
+	for len(batch) < batchMaxMessages {
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			break
+		}
+		fctx, cancel := context.WithTimeout(ctx, remaining)
+		msg, ferr := c.reader.FetchMessage(fctx)
+		cancel()
+		if ferr != nil {
+			if ctx.Err() != nil {
+				return nil, ferr // parent canceled: shutdown path
+			}
+			break // window exhausted with an empty buffer: flush what we have
+		}
+		batch = append(batch, msg)
+	}
+	return batch, nil
 }
 
 // handleWithRetry applies the bounded retry policy for transient failures and

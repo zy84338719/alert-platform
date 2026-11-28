@@ -1099,3 +1099,39 @@ P9-CH-01 ClickHouse 归档（INC-007 联动）、P9-INT-01 真实集成（BLOCKE
   （consumer.go：每条事件 = 1 Fetch + 1 PG 事务 + 1 Commit RPC）；③无系统级降载
   （仅 per-source 限流 + body 上限）。同步 Produce（acks=all）是 durability-before-response
   契约，保持不动。
+
+---
+
+## 2026-11-29 · R31b：P11 高并发承载批次（限流分片 + Shedding 降载 + consumer 微批 + 容量矩阵）
+
+- **A-1 ingest 限流分片**：`IngestLimiter` 单全局互斥改 16 shard（零分配 FNV-1a 选片），
+  请求只锁自己 key 所在分片；sweep 按分片每分钟一次。确定性并发回归：冻结时钟 + 32 goroutine
+  × 8 key，断言每 key 恰好放行 burst 个（-race 绿）。
+- **A-2 CPU 自适应降载 opt-in**：`shedding_enabled`/`shedding_cpu_threshold`（默认关——
+  丢请求的中间件绝不静默开启）；探针 `/healthz /livez /readyz /metrics /version` 恒豁免
+  （过载时 readiness 必须真实、/metrics 必须可观测）；SecurityHeaders 先于 shedding 注册
+  保证 503 也带安全头；拒绝映射 503/body 50300（mw.SheddingMiddleware 契约）；非 linux
+  采样恒错误 fail-open。测试用 stub Shedder 驱动门面语义（真实 Little's Law 算法是 oekit
+  上游资产——实测阻塞请求的长 RT 反而抬高容量估计，与真实算法较劲不可测）。
+  chart values 加注释面（api.env 显式开启）。
+- **A-3 扩容 runbook 入 docs/12**：吞吐模型（并行度=min(分区,processor 副本)、同指纹
+  恒同分区、跨分区 advisory lock 兜底）、扩分区/扩 processor 副本命令（注意 worker.enabled
+  与 workerProcessor.enabled 需同时为真）、禁忌（不拿 WORKER_PROFILE=all 扩吞吐）。
+- **B consumer 微批 commit**：fetchBatch 窗口批（≤64 条 / 20ms，首个 fetch 保持无限阻塞=
+  空闲等待；后续 fetch 携带剩余窗口为 ctx deadline，kafka-go 取消不丢已缓冲消息），
+  offset 一次 CommitMessages 摊薄 RPC。**事件级业务语义逐字不变**（每事件独立 PG 事务、
+  毒消息单条 DLQ、fail-stop 不提交本批——回放由 receipts 去重）。设计取舍：store.applyEvent
+  多出口 commit + SAVEPOINT 结构使「单事务批量 apply」净收益≈0（省 BEGIN/COMMIT 两趟 RT
+  却要补 SAVEPOINT/RELEASE 两趟）且回归风险高，不做。kafka 容器套件（DLQ+fail-stop）
+  303s 全绿。
+- **C 容量矩阵（perf_capacity.sh 参数化 STEADY_EPS/BURST_EPS/PARTITIONS/WORKERS，
+  本机 M1 dev 栈实跑，负载为 R20 基线的 5 倍/2.5 倍）**：
+  - 接收面（api）：稳态 500 EPS×120s **0 错误** push P95 **18.1ms**；突发 5000 EPS×60s
+    **0 错误** push P95 **53.6ms**——API 承载力大幅富余。
+  - 处理面（worker）：单 worker×3 分区稳态 500 EPS 下 e2e P95 **87s**、收尾 receipts
+    26.5K（≈140 EPS 处理速率）——**P11 口径修正被实跑证实**（接收≠持续处理，单副本
+    processor 是持续吞吐瓶颈）。横向证明：8 分区×3 worker 同组，同窗口 receipts **61.7K
+    （2.3×）**、e2e P95 **46s（减半）**，0 错误——runbook 扩容路径有效；3s SLO 持续
+    500 EPS 需生产规格分区数 + processor 池（perf 集群正式矩阵仍是发布门槛）。
+- **验证**：lint 0；受影响包 -race 全绿（v1/platform/kafka/worker/ingest）；kafka 容器
+  套件全绿；`make check` EXIT=0（见下）。

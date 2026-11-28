@@ -10,6 +10,7 @@ require (
 	github.com/lib/pq v1.12.3
 	github.com/oekit/bootstrap v0.7.15
 	github.com/oekit/bootstrap/obs v0.2.26
+	github.com/oekit/concurrency v0.40.0
 	github.com/oekit/core v0.18.0
 	github.com/oekit/hertz v0.14.2
 	github.com/oekit/logx v0.12.1
@@ -120,7 +121,6 @@ require (
 	github.com/moby/sys/userns v0.1.0 // indirect
 	github.com/moby/term v0.5.2 // indirect
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
-	github.com/oekit/concurrency v0.40.0 // indirect
 	github.com/oekit/registry v0.8.4 // indirect
 	github.com/opencontainers/go-digest v1.0.0 // indirect
 	github.com/opencontainers/image-spec v1.1.1 // indirect

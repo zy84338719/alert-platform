@@ -60,6 +60,19 @@ type Config struct {
 	IngestRatePerSec int `yaml:"ingest_rate_per_sec" env:"ALERT_INGEST_RATE_PER_SEC" default:"500"`
 	IngestBurst      int `yaml:"ingest_burst" env:"ALERT_INGEST_BURST" default:"1000"`
 
+	// SheddingEnabled opts the process into CPU-adaptive load shedding
+	// (P11, mw.SheddingMiddleware): when the process is CPU-saturated and
+	// inflight exceeds the Little's-Law capacity estimate, new requests are
+	// shed with 503/body 50300. Default off — a request-dropping middleware
+	// must never be silently on. Probes (/healthz|/livez|/readyz), /metrics
+	// and /version are exempt so K8s and Prometheus keep working during the
+	// overload they need to observe. Non-linux platforms always fail-open.
+	SheddingEnabled bool `yaml:"shedding_enabled" env:"ALERT_SHEDDING_ENABLED" default:"false"`
+	// SheddingCPUThreshold is the CPU overload threshold in milli-cores
+	// (900 = 90%). 0 keeps the shedding package default (900); values outside
+	// (0,1000) panic at construction (fail-fast) by contract.
+	SheddingCPUThreshold int64 `yaml:"shedding_cpu_threshold" env:"ALERT_SHEDDING_CPU_THRESHOLD" default:"900"`
+
 	// WorkerProfile (P10-008) selects which loops alert-worker starts:
 	// all|processor|notifier|maintenance. Scale processor replicas with
 	// profile=processor so archive/retention/telemetry stay single-instance.

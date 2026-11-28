@@ -18,6 +18,11 @@ api:
   env:
     ALERT_KAFKA_BROKERS: "kafka:9092"
     ALERT_PG_DSN: "postgres://alert:alert@postgres:5432/alert_platform?sslmode=disable"
+    # P11 CPU-adaptive load shedding: opt-in (a request-dropping middleware
+    # must never be silently on). /healthz /livez /readyz /metrics /version
+    # are always exempt. Non-linux fail-open.
+    # ALERT_SHEDDING_ENABLED: "true"
+    # ALERT_SHEDDING_CPU_THRESHOLD: "900"  # milli-cores, 900 = 90%
 
 worker:
   enabled: true

@@ -12,6 +12,7 @@ import (
 	"github.com/oekit/bootstrap"
 	"github.com/oekit/bootstrap/healthz"
 	"github.com/oekit/bootstrap/obs"
+	"github.com/oekit/concurrency/shedding"
 	oekithertz "github.com/oekit/hertz"
 	hmetrics "github.com/oekit/hertz/metrics"
 	"github.com/oekit/logx"
@@ -91,7 +92,17 @@ func RunServiceWith(cfg *Config, component, version string, setup SetupFn, run R
 		// Recovery is mandatory (Hertz has no default panic handler).
 		h.Use(mw.DefaultMiddleware(mw.StackConfig{SkipPaths: probePaths})...)
 		// AUD-016: browser hardening for every response (console + API).
+		// Registered BEFORE shedding so a shed 503 still carries the headers.
 		h.Use(SecurityHeaders())
+
+		// P11: CPU-adaptive load shedding (opt-in, config shedding_enabled).
+		// Probe/metrics/version paths are exempt: readiness must stay truthful
+		// and the overload itself must remain observable via /metrics.
+		if shed := shedMiddleware(cfg, component); shed != nil {
+			h.Use(shed)
+			logx.Info("shedding enabled",
+				"component", component, "cpu_threshold_milli", cfg.SheddingCPUThreshold)
+		}
 
 		// Health endpoints (bootstrap/healthz contract: all checks pass -> 200,
 		// any hard failure -> 503, soft dependency degraded -> 200 + "degraded").
@@ -150,6 +161,43 @@ func RunServiceWith(cfg *Config, component, version string, setup SetupFn, run R
 // intentionally larger than ingest's per-event cap (256KB): one request may
 // carry several events, but the body can never be unbounded.
 const MaxRequestBodyBytes = 8 << 20
+
+// shedExemptPaths are never shed: readiness must stay truthful under load and
+// the overload itself must remain observable (Prometheus scrapes /metrics).
+var shedExemptPaths = map[string]struct{}{
+	"/healthz": {}, "/livez": {}, "/readyz": {}, "/metrics": {}, "/version": {},
+}
+
+// shedMiddleware builds the CPU-adaptive load-shedding gate (P11), or nil when
+// disabled. Non-linux platforms fail-open inside the shedding package (CPU
+// sampling always errors there → all allowed), so local darwin dev is safe.
+func shedMiddleware(cfg *Config, component string) app.HandlerFunc {
+	if !cfg.SheddingEnabled {
+		return nil
+	}
+	shedderOpts := []shedding.ShedderOption{
+		shedding.WithShedderRejectHandler(func(reason string) {
+			logx.Warn("shedding drop", "component", component, "reason", reason)
+		}),
+	}
+	if cfg.SheddingCPUThreshold > 0 {
+		shedderOpts = append(shedderOpts, shedding.WithShedderCPUThreshold(cfg.SheddingCPUThreshold))
+	}
+	return shedGate(cfg, shedding.NewAdaptiveShedder(shedderOpts...))
+}
+
+// shedGate wraps a shedder with the exempt-path list; split out so tests can
+// inject a stub shedder instead of driving the CPU-adaptive algorithm.
+func shedGate(cfg *Config, shedder shedding.Shedder) app.HandlerFunc {
+	shed := mw.SheddingMiddleware(mw.WithShedder(shedder))
+	return func(ctx context.Context, c *app.RequestContext) {
+		if _, exempt := shedExemptPaths[string(c.Path())]; exempt {
+			c.Next(ctx)
+			return
+		}
+		shed(ctx, c)
+	}
+}
 
 // warnInsecureConfig surfaces production-hostile defaults without blocking
 // local/dev startup (AUD-016): plaintext OTLP export and a TLS-less PG DSN

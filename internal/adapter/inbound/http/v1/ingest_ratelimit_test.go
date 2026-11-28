@@ -4,7 +4,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -42,6 +45,47 @@ func TestIngestLimiterTokenBucket(t *testing.T) {
 	for i := 0; i < 100; i++ {
 		if ok, _ := off.Allow("k"); !ok {
 			t.Fatal("disabled limiter denied")
+		}
+	}
+}
+
+// P11 throughput work: shards must keep the bucket invariant under concurrent
+// access. With a frozen clock there is no refill, so across any number of
+// racing goroutines each key admits exactly `burst` requests — no more, no
+// fewer. This is deterministic AND shakes the shard locks under -race.
+func TestIngestLimiterShardsUnderConcurrency(t *testing.T) {
+	const (
+		burst     = 3
+		workers   = 32
+		perWorker = 20
+		keys      = 8
+	)
+	l := NewIngestLimiter(1, burst)
+	now := time.Date(2026, 11, 29, 9, 0, 0, 0, time.UTC)
+	l.now = func() time.Time { return now }
+
+	keyNames := make([]string, keys)
+	for k := range keyNames {
+		keyNames[k] = "tenant|source:s" + strconv.Itoa(k)
+	}
+	var wg sync.WaitGroup
+	admitted := make([]int64, keys)
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func(w int) {
+			defer wg.Done()
+			for i := 0; i < perWorker; i++ {
+				k := (w + i) % keys
+				if ok, _ := l.Allow(keyNames[k]); ok {
+					atomic.AddInt64(&admitted[k], 1)
+				}
+			}
+		}(w)
+	}
+	wg.Wait()
+	for k, got := range admitted {
+		if got != burst {
+			t.Fatalf("key %s admitted %d requests, want exactly burst=%d", keyNames[k], got, burst)
 		}
 	}
 }
