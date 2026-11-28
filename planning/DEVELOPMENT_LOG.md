@@ -1073,3 +1073,29 @@ P9-CH-01 ClickHouse 归档（INC-007 联动）、P9-INT-01 真实集成（BLOCKE
   真实样本值 0 被 JSON 丢弃（`{"timestamp":...}`），console `value.toFixed` 会报错。改为
   `optional double value`（指针编码 0），handler 传指针，补零值回归断言；集群升到
   **REVISION 12 / 0.6.4-dev**。
+
+---
+
+## 2026-11-29 · R31：oekit 全矩阵升级（BOM v0.7.4 → v0.7.18）+ 高并发承载审计
+
+- **升级**：BOM 对齐 `github.com/oekit/oekit@v0.7.18`（2026-11-23 兼容快照）——bootstrap
+  v0.7.15、core v0.18.0、hertz v0.14.2、logx v0.12.1、metrics v0.4.3、middleware v0.23.1、
+  pkg v0.60.0、tracing v0.4.9、concurrency v0.40.0、registry v0.8.4（间接）、obs v0.2.26
+  已最新；第三方 lib/pq v1.10.9 → v1.12.3（其余 hertz/pgx/kafka-go/prometheus/migrate/uuid
+  均已最新）。**代码零改动**（仅 go.mod/go.sum）。
+- **验证**：golangci-lint 0 issues；`go test ./...` 33 包全绿；ingest/processor/notify/
+  worker/edge/collector 六包 `-race` 全绿；`make check`（validate-package/deps-lint/build/test）
+  EXIT=0。
+- **红利核查**：自动生效——bootstrap panic 收编单源 + healthz DegradedError 单源、hertz
+  RunServer 探活下沉 core ReadyProbe、logx Delegating 级别代际缓存 split-brain 修复、
+  concurrency retry 对熔断哨兵不空烧、core config 指针 nil 置零热更修复。
+  **Breaking 面逐项未命中**：toolname 删除 / metrics int 五件套 / Slot.Panicked / logx
+  shutdown 层 / middleware 50300（本仓 `mw.Fail` 全为显式 `NewBizErrorWithStatus(50300,503)`）
+  / SmartAuth attested / govhertz 429 信封 / kitx→authx——均无用点。
+  **准确记录**：core#231 lifecycle Listen SIGTERM 默认修复对本仓是「不受害」而非新增生效——
+  bootstrap bootstrapper.go:248 自行 `signal.Notify(SIGINT, SIGTERM)`，K8s 优雅关停本就正确。
+- **高并发承载审计（对码结论，优化随后续轮次落地）**：三个结构性序列点——①IngestLimiter
+  单全局互斥（ingest_ratelimit.go）串行化全部 ingest 请求；②processor 逐条消费
+  （consumer.go：每条事件 = 1 Fetch + 1 PG 事务 + 1 Commit RPC）；③无系统级降载
+  （仅 per-source 限流 + body 上限）。同步 Produce（acks=all）是 durability-before-response
+  契约，保持不动。
