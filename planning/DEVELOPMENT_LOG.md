@@ -1217,3 +1217,22 @@ P9-CH-01 ClickHouse 归档（INC-007 联动）、P9-INT-01 真实集成（BLOCKE
   可见 edge 真实心跳流量，进程存活仅 WARN）；port-forward 用 18180（18080 被占，R30 同坑）；
   `/edge/v1/heartbeat` 是 **POST** 路由（GET 测会 404——验收脚本注意）。
 - 遗留外部项不变：NOTI-002 沙箱、tc netem 30min、四集群（MC-001）、REL-003 签署。
+
+---
+
+## 2026-11-29 · R31g：仓内缺口三连修（MANIFEST 门禁 / 周计划补全 / CSV 裸逗号）
+
+- **MANIFEST.sha256 从死件变门禁**：P0 交付物但 Makefile/validate_package/CI 零引用、哈希早已
+  静默过期。修复：新增 `make manifest`（git ls-files 全量重生成）+ validate_package 门禁
+  （文件集漂移 + 逐文件哈希比对，失配即 FAIL 并指路 make manifest）。已重生成覆盖当前
+  tracked 文件（含后补的 loadgen/新 evidence）。
+- **week_schedule.csv 补全 W21–W33**：原表只有 W01–W20（P0–P6，排到 2027-04-02），backlog/
+  路线图引用的 W21–W33 全部悬空。按原周历节奏续排 P7→P13 十三行（阶段/scope/gate 取自
+  路线图与 backlog 实际周引用），validate_package 断言同步 20→33 周，backlog 周引用 100%
+  可解析。**标注**：W33 行注明「评审后路线图，取代原 W20 发布计划」；**日期 re-baseline
+  （实际进度已到 P11 完成而表仍称 W03）是规划决策，待 Owner 拍板**——本轮只补结构不改承诺日期。
+- **backlog.csv 裸逗号**：严格 csv 解析实判仅 **2 行**真坏（P9-002/P9-003 的 implementation
+  含 `{topic,group}`/`{channel_type,result}` 未加引号；awk 报 16 行是引号内逗号的假阳性）。
+  已补引号，csv 全量复解析 0 坏行，状态计数不变（DONE×122 / BLOCKED×7 / REVIEW×4）。
+- 验证：`python3 scripts/validate_package.py` OK（22 required / 133 backlog / 33 weeks /
+  MANIFEST verified）；make check 全门禁见 CI。

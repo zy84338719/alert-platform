@@ -55,6 +55,12 @@ deps-lint:
 validate-package:
 	python3 scripts/validate_package.py
 
+# Regenerate MANIFEST.sha256 over all git-tracked files. validate-package
+# gates freshness — run this after any file change, before commit (R31g).
+manifest:
+	@{ git -c core.quotepath=false ls-files | grep -v '^MANIFEST.sha256$$' | sed 's|^|./|' | xargs shasum -a 256; } > MANIFEST.sha256
+	@echo "MANIFEST.sha256 regenerated ($$(wc -l < MANIFEST.sha256 | tr -d ' ') files)"
+
 # ---------------------------------------------------------------------------
 # IDL toolchain (BASE-003): all tools are version-locked in go.mod `tool`
 # directives and invoked via `go tool` — no global installs, CI runs the same

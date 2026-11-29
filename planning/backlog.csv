@@ -106,8 +106,8 @@ P8-012,P8,W22,P0,QA,5,真实集成发布门槛（DeepFlow/HUATUO/多集群/CH/�
 P8-013,P8,W22,P0,Backend-Core,1,毒消息 DLQ 隔离（契约违例不 crash worker）,domainalert.ErrInvalidEvent 哨兵 + processor Permanent 归类；脚本补建 DLQ/lifecycle 主题,缺 signal/tenant 事件进 DLQ 且 worker 存活（smoke+DLQ offset 实测）,P7-010,DONE
 P8-014,P8,W22,P1,QA,1,压测/冒烟/回放脚本鉴权修复,loadgen -token/-tenant/-source；smoke/replay seed 来源凭证并带 Bearer；perf/replay 建主题,smoke/replay/perf 三脚本真实通过（202→消费→断言）,P7-003,DONE
 P9-001,P9,W23,P1,Platform,1,接入指标,ingest events_total/rejected_total{reason}/batch_duration_seconds；handler+middleware 记录,testutil 断言计数增量,P8-013,DONE
-P9-002,P9,W23,P1,Backend-Core,1,消费与处理指标,processor events_total{outcome}/duration_seconds；consumer_lag{topic,group}；dlq_quarantined_total{topic},指标断言+DLQ 测试,P8-013,DONE
-P9-003,P9,W23,P1,Backend-Core,1,通知指标,attempt_total{channel_type,result}/pending/lease_renew_failures_total/authority_generation；PG CountPendingNotifyTasks 30s 采样,指标断言+P8-001 联动,P8-001,DONE
+P9-002,P9,W23,P1,Backend-Core,1,消费与处理指标,"processor events_total{outcome}/duration_seconds；consumer_lag{topic,group}；dlq_quarantined_total{topic}",指标断言+DLQ 测试,P8-013,DONE
+P9-003,P9,W23,P1,Backend-Core,1,通知指标,"attempt_total{channel_type,result}/pending/lease_renew_failures_total/authority_generation；PG CountPendingNotifyTasks 30s 采样",指标断言+P8-001 联动,P8-001,DONE
 P9-004,P9,W23,P2,Edge-Core,0.5,Edge/SSE 指标,sseclient reconnect_total；collector sse_gap_total,gap 单测+重连路径,P8-013,DONE
 P9-005,P9,W23,P1,Platform,2,业务 Gauges,active_instances/incident_open/source_heartbeat_age 周期采样,待实现,,DONE
 P9-006,P9,W23,P1,SRE,2,PrometheusRule 自身告警+独立兜底通道,IngestRejectRate/Lag/DLQ/Authority/Readiness 规则+非 outbox 兜底 webhook,规则渲染矩阵+兜底单测,,DONE
