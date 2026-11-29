@@ -308,9 +308,9 @@ f3a2c239a632148d5ab8f503e6903f91296203c2b51d8447c8f7c564e435343e  ./migrations/0
 9bd9fb44f960b0efe15a8eb68bd04992b09cea7df96bc8bb0dfdb0749908ab56  ./migrations/0015_shadow_audit_unique.up.sql
 81d76974f6b3ce0d480ab9078454b61f8f9d853f33a7b7b9259a70538439840b  ./migrations/0016_escalation_stage_unique.down.sql
 d88b7602a4a192ce5b72bc9fe754ea19d79545e35d772c0a079dc571f6bc3330  ./migrations/0016_escalation_stage_unique.up.sql
-47c6665dd1100b2cf229a4c8ebc47d6b60099dcb690f30d55735837514922ebb  ./planning/DEVELOPMENT_LOG.md
+3f1b1fed470d7b98e38c6722fecaba24447cce5b78fbc353443daa2ea026e45f  ./planning/DEVELOPMENT_LOG.md
 97d2cdb288b1a12f2a3502e5f1856a649ffcddad6ff7f4c9dffddda8d11fc579  ./planning/P0-评审纪要-2026-11-13.md
-7a2a9910c18a99e35f7c3320e56f5549023a484bb92fc46f5d364a60d4c40bb4  ./planning/P10-P13-Production-Roadmap-2026-11-17.md
+f5d479698adb00a8b39e65993a964d411db432456ea12a1b46953b0e39ed35c9  ./planning/P10-P13-Production-Roadmap-2026-11-17.md
 49ebcc355985d9b971cb10d46fc07e01444023fcd1787c50a81634d1d9a73ee9  ./planning/P3-v03-评审材料-2026-11-14.md
 0d609b19362aa268769df2debe74051dc7e6e6510024ccc500333bd4c1fbb556  ./planning/P5-v08-验收记录-2026-11-14.md
 5c7b759fba8ea57d4f40f0b1734eaa29c2cad1fae26c4ca4a0b5c7cca445b419  ./planning/P5-准入-资源身份与关联可信度.md
@@ -319,7 +319,7 @@ d88b7602a4a192ce5b72bc9fe754ea19d79545e35d772c0a079dc571f6bc3330  ./migrations/0
 2b8f06d51c49df92b0e2ca509f4efc248d572159bfe15bf114150edd097ecf2f  ./planning/P8-Production-Correctness-2026-11-15.md
 7e19e65d2a111c7740e6005b667504e30163b5ef2ee15441110837fb45cc57bc  ./planning/P9-Observability-and-Metrics-Center-2026-11-16.md
 4f2936fc5f14de70ac3fdc06c89ac5c2c28603f8e7d3d34bd2f195a1a8967521  ./planning/README.md
-b8766175b3d4738cf196786cd420fd6c4a0343ba74a5e86911cd0b385a384f58  ./planning/backlog.csv
+dc77d1246e82731913ef5910b78850fc28773046979bd3f25d76ef47b2ec5cdc  ./planning/backlog.csv
 04961b653d8638d86fc62f697c69e31cedd00698b34ff44662db7430e1edebb5  ./planning/defects-P4.md
 d7a27408dc48e9bfe4737baaf019b4d089ed932eb9941eb45c0df3ec1e1a297a  ./planning/risk_register.csv
 788bc0497015c189933c097f4f1b56a8fc31d20026874b04bb07ebed40c80148  ./planning/week_schedule.csv

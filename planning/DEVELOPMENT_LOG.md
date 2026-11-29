@@ -1236,3 +1236,22 @@ P9-CH-01 ClickHouse 归档（INC-007 联动）、P9-INT-01 真实集成（BLOCKE
   已补引号，csv 全量复解析 0 坏行，状态计数不变（DONE×122 / BLOCKED×7 / REVIEW×4）。
 - 验证：`python3 scripts/validate_package.py` OK（22 required / 133 backlog / 33 weeks /
   MANIFEST verified）；make check 全门禁见 CI。
+
+---
+
+## 2026-11-29 · R31h：P12 告警治理启动前细化（11 任务入 backlog）
+
+- **P12-001..011（W30-W31，25 人日，TODO×11）**，三工作流与路线图逐项对应：
+  - **关联引擎 V2**：001 实体 UID 图谱（P0，扩展现有 FindAnchor/correlation_key，保持确定性
+    规则）→ 002 DeepFlow 网络关系证据边（dep ARC-002 真实样本）→ 003 关联证据留存与人工解除。
+  - **策略治理中心**：004 版本与变更审计（复用 expectedVersion 乐观锁）→ 005 模拟执行 dry-run
+    （P0，与真实执行对拍）→ 006 批量校验与静默冲突检测 → 007 灰度发布与回滚（drill 验收）。
+  - **质量分析与控制台**：008 质量指标日滚存（MTTA/MTTR 数据源已有：incidents.acknowledged +
+    transitions + notification_attempts）→ 009 关联降噪对比 → 010 治理/质量 API IDL 化（同
+    P10-007 口径）→ 011 控制台页面（复用 /console）。
+- 地基勘察结论：Link/Unlink 手动关联与 relation_type 已有（INC-001/002）、策略 CRUD 有乐观锁
+  但无版本历史/模拟/灰度、incident 已有 acknowledged 态（MTTA 可算）、质量分析为零。
+- backlog 终态：**144 任务 = DONE×122 / REVIEW×4 / BLOCKED×7 / TODO×11（P12 未启动属预期）**；
+  周引用 100% 可解析；依赖 id 核验通过（历史行 3 个描述性 dep 写法 R27/P1-04/P10-001/002
+  非 FK，未动）。
+- 路线图 P12 段已加细化指针；issue #9 同步。
