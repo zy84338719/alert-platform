@@ -1181,3 +1181,21 @@ P9-CH-01 ClickHouse 归档（INC-007 联动）、P9-INT-01 真实集成（BLOCKE
   （解析失败必须让 drill 大声失败）。教训：shell 断言的 `|| fallback` 会把取数失败伪装成
   业务值；取证要拿原始响应体。
 - 验证：两个 drill 全 PASS；清单 #5/#6 状态更新（docs/12）。
+
+---
+
+## 2026-11-29 · R31e：P11 欠账收尾——渠道错误码矩阵 + 弱网重传两 drill 本地闭环
+
+- `scripts/drill_channel_error_matrix.sh`（NOTI-002 错误码矩阵欠账）：mock 飞书/钉钉沙箱
+  （按路径回放厂商响应形状 + flip 列表），走真实 worker 投递链路（claim→HTTP→vendorCheck→
+  FinishNotifyTask），**11/11 分类全对**：成功码 sent×1；限流码 9499/99991400/130101
+  retryable→第 2 次成功；永久码 19001/310000/404 一次快断（1 attempt 即 failed，不空烧）；
+  5xx/429+Retry-After/2xx 空体 unverified 均 retryable→翻转后成功。余项仅真实沙箱联调。
+- `scripts/drill_edge_weaknet.sh`（tc netem 欠账的本地近似）：故障 HTTP 代理（200ms 延迟 +
+  每 2 请求吞 1 回执——**已转发给中央应用、再把 ack 吞掉**的弱网最恶形态）。结果：弱链路
+  20/20 吸收、HTTP 层 **45 次应用（19 吞回执/20 重传）坍缩为 receipts=25**、transitions=25
+  零重复——receipts 幂等在真实重复投递下验证恰一次。余项仅真实 netem 30min（perf 集群）。
+- 脚本坑两处（自修）：①heredoc 外续行写成 `\\` 双反斜杠 → bash 解析断行；②自写 HTTP
+  代理用 HTTP/1.1 但响应不带 Content-Length → Go 客户端会挂住等 EOF，改 HTTP/1.0（每请求
+  一连接）。
+- 验证：双 drill 全 PASS；docs/12 清单 #5/#6 更新为「双 drill ✅，仅余外部联调项」。
