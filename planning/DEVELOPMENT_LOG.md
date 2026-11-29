@@ -1199,3 +1199,21 @@ P9-CH-01 ClickHouse 归档（INC-007 联动）、P9-INT-01 真实集成（BLOCKE
   代理用 HTTP/1.1 但响应不带 Content-Length → Go 客户端会挂住等 EOF，改 HTTP/1.0（每请求
   一连接）。
 - 验证：双 drill 全 PASS；docs/12 清单 #5/#6 更新为「双 drill ✅，仅余外部联调项」。
+
+---
+
+## 2026-11-29 · R31f：rpi-k3s 升级 REVISION 13（0.6.5-dev）——R31–R31e 改动上集群
+
+- **镜像交付**：buildx arm64 构建 `alert-platform:0.6.5-dev`（VERSION ldflags 注入）→ 节点导入法
+  （特权 import pod 于 rpi4-011 → nsenter 宿主 ctr 导入 k8s.io，digest 与本地一致）→
+  helm upgrade **REVISION 12 → 13**（--wait 通过）。迁移止于 0016，**schema 保持 16**。
+- **0.6.5-dev 携带**：oekit BOM v0.7.18、ingest 限流 16 分片、Shedding opt-in、consumer 微批、
+  **producer.Ping readiness 缓存谎言修复**、perf/drill 工具链。
+- **验收全过**：api/edge/migrate 均 0.6.5-dev、0 restarts；healthz/readyz 200；安全头
+  DENY/nosniff；401 四路由（metrics/catalog、history、channels、POST heartbeat）；edge WAL
+  指标 0/0；version=0.6.5-dev。证据
+  `docs/evidence/P11-cluster-verification-rpi-k3s-2026-11-29.md`。
+- **确认非回归**：dev edge 无上行凭证（values `sources: []`），心跳 401 属既有常态（access log
+  可见 edge 真实心跳流量，进程存活仅 WARN）；port-forward 用 18180（18080 被占，R30 同坑）；
+  `/edge/v1/heartbeat` 是 **POST** 路由（GET 测会 404——验收脚本注意）。
+- 遗留外部项不变：NOTI-002 沙箱、tc netem 30min、四集群（MC-001）、REL-003 签署。
