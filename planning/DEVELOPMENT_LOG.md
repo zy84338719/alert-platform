@@ -1164,3 +1164,20 @@ P9-CH-01 ClickHouse 归档（INC-007 联动）、P9-INT-01 真实集成（BLOCKE
   解析偏移错位直接 syntax error（本轮 perf_matrix 首跑因此丢掉长峰格，靠 EVIDENCE_ONLY 重生成
   补救）；②drill_kafka_outage 与 kafka 包测试**并跑共享 Kafka** 互相干扰（测试 FAIL 假象）——
   本清单第 3 项「勿与 perf_matrix 并跑」对一切 Kafka 负载成立。
+
+---
+
+## 2026-11-29 · R31d：P11 清单 #5/#6 本地 drill 落地（通知渠道故障 + Edge WAL 补传双 PASS）
+
+- `scripts/drill_notify_channel_fault.sh`（清单 #5 本地近似）：真实 HTTP 渠道持续 500 →
+  恰好 max_attempts(2) 次投递 → 有界重试后死信终态（status='failed'、notification_attempts
+  审计 2 行、worker 存活不 crash）。飞书/钉钉错误码矩阵仍待 NOTI-002 沙箱。
+- `scripts/drill_edge_wal_backup.sh`（清单 #6 本地复刻）：中央 api 宕机期 vendor 推送
+  10/10 durable 202（EDGE-001 fsync-before-ack）、wal_pending=10 吸收、恢复后排空、
+  receipts=15 恰一次收敛零重复迁移。真实弱网（tc netem 30min）仍属 perf 集群。
+- **断言面坑（抓假失败的经典）**：首轮 edge drill 报 wal_pending=0 与语义矛盾——取证脚本
+  显示 `/edge/stats` 响应被中间件信封包装（`{code,data:{wal_pending}}`），断言取顶层键
+  KeyError 后 `|| echo 0` **静默回退**成假 0。修复=按信封 data 层取数 + 去掉静默回退
+  （解析失败必须让 drill 大声失败）。教训：shell 断言的 `|| fallback` 会把取数失败伪装成
+  业务值；取证要拿原始响应体。
+- 验证：两个 drill 全 PASS；清单 #5/#6 状态更新（docs/12）。
