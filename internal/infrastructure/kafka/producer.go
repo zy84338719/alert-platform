@@ -60,9 +60,25 @@ func NewProducer(brokers []string, topic string) *Producer {
 // Ping performs a metadata round-trip so readiness reflects broker
 // reachability, not just a live TCP port (AUD-013). A new client per probe is
 // cheap at readiness cadence (one every few seconds).
+//
+// Each probe rides a DEDICATED transport with a cancellable context. The
+// shared kafka-go DefaultTransport serves Metadata requests from its topology
+// cache WITHOUT a network round trip, and its refresh loop deliberately keeps
+// a previously-known cluster state on failure ("prioritize a previously known
+// state", transport.go update()) — once warm it can never fail, so a broker
+// that dies AFTER startup would never turn readiness red (found by
+// scripts/drill_kafka_outage.sh). A fresh transport starts with an empty cache
+// and must complete a real round trip; the cancel tears down its pool's
+// background discovery goroutine so probes do not leak.
 func (p *Producer) Ping(ctx context.Context) error {
-	cl := &kafka.Client{Addr: kafka.TCP(p.brokers...), Timeout: 2 * time.Second}
-	_, err := cl.Metadata(ctx, &kafka.MetadataRequest{})
+	probeCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	cl := &kafka.Client{
+		Addr:      kafka.TCP(p.brokers...),
+		Timeout:   2 * time.Second,
+		Transport: &kafka.Transport{Context: probeCtx},
+	}
+	_, err := cl.Metadata(probeCtx, &kafka.MetadataRequest{})
 	return err
 }
 

@@ -22,12 +22,19 @@ WORKERS="${WORKERS:-1}"
 STEADY_DURATION="${STEADY_DURATION:-120s}"
 BURST_DURATION="${BURST_DURATION:-60s}"
 DRAIN_WAIT="${DRAIN_WAIT:-5}"
+# SKIP_BURST=1 skips the burst phase (long-peak cells want a pure sustained run).
+SKIP_BURST="${SKIP_BURST:-0}"
 DB="alert_perf_${RUN_ID}"
 WORK=".dev/perf-${RUN_ID}"
 mkdir -p "$WORK"
 
 cleanup() {
-  [ -n "${WORKER_PID:-}" ] && kill "$WORKER_PID" 2>/dev/null || true
+  # Kill EVERY worker replica (WORKERS>1 fans out WORKER_PIDS), not just the
+  # first — a leaked worker keeps consuming the disposable topic after the
+  # run and skews the next matrix cell's numbers.
+  for pid in "${WORKER_PIDS[@]:-}"; do
+    [ -n "$pid" ] && kill "$pid" 2>/dev/null || true
+  done
   [ -n "${API_PID:-}" ] && kill "$API_PID" 2>/dev/null || true
   rm -rf "$WORK"
   docker exec "$PG_CONTAINER" psql -U postgres -qc "DROP DATABASE IF EXISTS ${DB} WITH (FORCE)" >/dev/null 2>&1 || true
@@ -58,6 +65,7 @@ go build -o "$WORK/api" ./cmd/alert-api
 go build -o "$WORK/worker" ./cmd/alert-worker
 go build -o "$WORK/loadgen" ./cmd/loadgen
 
+echo "==> run config: STEADY=${STEADY_EPS}x${STEADY_DURATION} BURST=$([ "$SKIP_BURST" = 1 ] && echo skipped || echo "${BURST_EPS}x${BURST_DURATION}") PARTITIONS=${PARTITIONS} WORKERS=${WORKERS}"
 echo "==> start api + ${WORKERS} worker(s) (one consumer group, local scale)"
 ALERT_PG_DSN="$TARGET_DSN" ALERT_KAFKA_BROKERS="$BROKERS" ALERT_API_ADDR=":18400" \
   ALERT_KAFKA_TOPIC="alert.perf.${RUN_ID}" LOG_LEVEL=error "$WORK/api" > "$WORK/api.log" 2>&1 & API_PID=$!
@@ -73,9 +81,13 @@ for i in $(seq 1 50); do curl -sf "http://127.0.0.1:18400/healthz" >/dev/null 2>
 echo "==> steady ${STEADY_EPS} EPS for ${STEADY_DURATION}"
 "$WORK/loadgen" -api http://127.0.0.1:18400 -eps "$STEADY_EPS" -d "$STEADY_DURATION" -pg "$TARGET_DSN" \
   -token "$PERF_TOKEN" -tenant "$PERF_TENANT" -source "$PERF_SOURCE" | tee "$WORK/steady.txt"
-echo "==> burst ${BURST_EPS} EPS for ${BURST_DURATION} (local scale; full 10min on perf cluster)"
-"$WORK/loadgen" -api http://127.0.0.1:18400 -eps "$BURST_EPS" -d "$BURST_DURATION" -burst -pg "$TARGET_DSN" \
-  -token "$PERF_TOKEN" -tenant "$PERF_TENANT" -source "$PERF_SOURCE" | tee "$WORK/burst.txt"
+if [ "$SKIP_BURST" != 1 ]; then
+  echo "==> burst ${BURST_EPS} EPS for ${BURST_DURATION} (local scale; full 10min on perf cluster)"
+  "$WORK/loadgen" -api http://127.0.0.1:18400 -eps "$BURST_EPS" -d "$BURST_DURATION" -burst -pg "$TARGET_DSN" \
+    -token "$PERF_TOKEN" -tenant "$PERF_TENANT" -source "$PERF_SOURCE" | tee "$WORK/burst.txt"
+else
+  echo "==> burst phase skipped (SKIP_BURST=1)"
+fi
 
 echo "==> post-run invariants (drain wait ${DRAIN_WAIT}s)"
 sleep "$DRAIN_WAIT"

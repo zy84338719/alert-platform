@@ -1135,3 +1135,32 @@ P9-CH-01 ClickHouse 归档（INC-007 联动）、P9-INT-01 真实集成（BLOCKE
     500 EPS 需生产规格分区数 + processor 池（perf 集群正式矩阵仍是发布门槛）。
 - **验证**：lint 0；受影响包 -race 全绿（v1/platform/kafka/worker/ingest）；kafka 容器
   套件全绿；`make check` EXIT=0（见下）。
+
+---
+
+## 2026-11-29 · R31c：P11 正式矩阵工具链 + Kafka 故障 drill 抓出 readiness 缓存谎言（真实 bug 修复）
+
+- **工具链**：`scripts/perf_matrix.sh`（矩阵驱动：1/2/3/5/8 副本 × 2N 分区逐格跑
+  perf_capacity.sh，证据自动落 docs/evidence/perf-capacity-matrix-*.md；`EVIDENCE_ONLY=<rawdir>`
+  支持仅重生成证据）；`scripts/drill_kafka_outage.sh`（Kafka 宕机中途注入，PG 侧已有 drill_t010）；
+  perf_capacity.sh 修复多 worker cleanup 只杀第一个（会漏进程污染下格）+ 新增 `SKIP_BURST`；
+  docs/12《P11 正式容量矩阵跑批清单》把 issue #9 七项逐条映射到命令/外部依赖。
+- **容量矩阵实跑**（本机 M1，证据 docs/evidence/perf-capacity-matrix-20261129-102905.md）：
+  稳态 500 EPS e2e P95：w1×p3 79s → w2×p4 33s → w3×p6 16s → **w5×p10 913ms（P99 2.1s，3s SLO
+  边缘达标）→ w8×p16 384ms（舒适达标）**；2000 EPS×600s 长峰（w5×p10）：push 0 错误
+  P95 28.7ms、持续处理 ≈713 EPS、backlog 增长 e2e P50 3min——「短时接收≠持续处理」被 10 分钟
+  长峰定量坐实；全格 0 push 错误。
+- **drill 抓出真实 bug（P0 级发现）**：Kafka 启动后宕机，`/readyz` 恒报 200「ok」。
+  根因在 kafka-go v0.4.51 `DefaultTransport`（transport.go:503 update()）：**设计上**「已知
+  拓扑下刷新失败保留旧状态」+ `connPool.roundTrip` 对 Metadata 请求直接读拓扑缓存不发网络
+  ——共享 transport 热身后 Ping 永不可能失败。启动即不可达（集群 REVISION 9 的 503 场景）
+  走 `state.metadata==nil → 采纳错误` 分支所以正确，「先活后死」恰好落在盲区。
+  **修复**（producer.go Ping）：每次探测用独立 `kafka.Transport{Context: probeCtx}`（冷缓存=
+  真发网络请求；defer cancel 回收 discover 协程）。回归测试 `TestPingFailsWhenBrokerDiesAfterWarmup`
+  用 TCP 代理热身后断供复现盲区（已验证旧实现 FAIL/新实现 PASS）。
+- **验证**：drill_kafka_outage.sh **PASS**（5/5 故障期非 202、readyz 503 fail-closed、worker
+  fail-stop、api 存活、恢复后 receipts=20 恰一次收敛零重复）；kafka 包 -race 全绿；lint 0。
+- **坑（本轮两次踩中）**：①**bash 脚本边跑边改**——bash 增量读取脚本文件，运行中编辑会让
+  解析偏移错位直接 syntax error（本轮 perf_matrix 首跑因此丢掉长峰格，靠 EVIDENCE_ONLY 重生成
+  补救）；②drill_kafka_outage 与 kafka 包测试**并跑共享 Kafka** 互相干扰（测试 FAIL 假象）——
+  本清单第 3 项「勿与 perf_matrix 并跑」对一切 Kafka 负载成立。
