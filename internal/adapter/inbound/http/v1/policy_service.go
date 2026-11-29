@@ -13,7 +13,6 @@ import (
 	"github.com/example/alert-platform/internal/application/authn"
 	"github.com/example/alert-platform/internal/application/policymgmt"
 	mw "github.com/oekit/middleware"
-	ekiterrors "github.com/oekit/pkg/errors"
 	"google.golang.org/protobuf/types/known/durationpb"
 )
 
@@ -43,12 +42,10 @@ func matchersToProto(in []policymgmt.Matcher) []*v1.LabelMatcher {
 // @router /policies/v1/routes [POST]
 func CreateRoute(ctx context.Context, c *app.RequestContext) {
 	var req v1.CreateRouteRequest
-	if err := c.BindAndValidate(&req); err != nil {
-		mw.Fail(ctx, c, ekiterrors.NewBadRequestError(err.Error()))
+	if !bindReq(ctx, c, &req) {
 		return
 	}
-	if PolicySvc == nil {
-		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(50306, 503, "policy service not wired"))
+	if policySvcOr503(ctx, c) == nil {
 		return
 	}
 	id, ok := requirePerm(ctx, c, authn.PermPoliciesWrite)
@@ -63,7 +60,7 @@ func CreateRoute(ctx context.Context, c *app.RequestContext) {
 	}
 	created, err := PolicySvc.CreateRoute(ctx, id.TenantID, id.ActorID, route)
 	if err != nil {
-		mw.Fail(ctx, c, ekiterrors.NewBadRequestError(err.Error()))
+		failBadRequest(ctx, c, err)
 		return
 	}
 	audit(ctx, id.TenantID, id.ActorID, "route.create", "policy", created.PolicyID,
@@ -75,12 +72,10 @@ func CreateRoute(ctx context.Context, c *app.RequestContext) {
 // @router /policies/v1/routes [GET]
 func ListRoutes(ctx context.Context, c *app.RequestContext) {
 	var req v1.ListRoutesRequest
-	if err := c.BindAndValidate(&req); err != nil {
-		mw.Fail(ctx, c, ekiterrors.NewBadRequestError(err.Error()))
+	if !bindReq(ctx, c, &req) {
 		return
 	}
-	if PolicySvc == nil {
-		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(50306, 503, "policy service not wired"))
+	if policySvcOr503(ctx, c) == nil {
 		return
 	}
 	id, ok := requirePerm(ctx, c, authn.PermPoliciesRead)
@@ -107,12 +102,10 @@ func ListRoutes(ctx context.Context, c *app.RequestContext) {
 // @router /policies/v1/routes/{policy_id}/set-enabled [POST]
 func SetRouteEnabled(ctx context.Context, c *app.RequestContext) {
 	var req v1.SetRouteEnabledRequest
-	if err := c.BindAndValidate(&req); err != nil {
-		mw.Fail(ctx, c, ekiterrors.NewBadRequestError(err.Error()))
+	if !bindReq(ctx, c, &req) {
 		return
 	}
-	if PolicySvc == nil {
-		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(50306, 503, "policy service not wired"))
+	if policySvcOr503(ctx, c) == nil {
 		return
 	}
 	id, ok := requirePerm(ctx, c, authn.PermPoliciesWrite)
@@ -120,8 +113,7 @@ func SetRouteEnabled(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 	version, err := PolicySvc.SetRouteEnabled(ctx, id.TenantID, req.GetPolicyId(), req.GetEnabled(), int64(req.GetExpectedVersion()))
-	if err == policymgmt.ErrVersionConflict {
-		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(40901, 409, "expected_version conflict"))
+	if failOn(ctx, c, err, policymgmt.ErrVersionConflict, 40901, "expected_version conflict") {
 		return
 	}
 	if err != nil {

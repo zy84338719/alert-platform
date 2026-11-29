@@ -246,30 +246,76 @@ func (s *Service) handle(ev Event) error {
 	return s.appendOccurrence(ce, id)
 }
 
+// eventSpec carries the per-variant fields of the HUATUO wire envelope; the
+// shared buildEnvelope marshals the batch shape (kind/signal/severity codes
+// follow docs/03 §3). batchID doubles as the WAL record id; occurrence
+// variants keep the bare event id while the promoted firing prefixes every
+// identity with "htp-" — the scheme each appender used before the merge.
+type eventSpec struct {
+	batchID     string // batch_id + WAL record id
+	eventID     string // event_id / transport_id / event_key / external_event_id
+	kind        int    // 1 STATEFUL | 2 OCCURRENCE
+	signal      int    // 1 FIRING | 5 OCCURRED
+	severity    int
+	ruleID      string
+	externalSrc string // optional external_source
+	resource    map[string]any
+	alertName   string
+	occurredAt  any
+	startsAt    any // only the promoted firing sets it
+	labels      map[string]string
+	annotations map[string]string
+	rawPayload  string
+}
+
+// buildEnvelope marshals one HUATUO event into the ingest batch shape all
+// three appenders previously hand-rolled.
+func (s *Service) buildEnvelope(sp eventSpec) ([]byte, error) {
+	src := map[string]any{
+		"source_id": s.cfg.SourceID, "source_type": 3,
+		"external_event_id": sp.eventID, "external_rule_id": sp.ruleID,
+	}
+	if sp.externalSrc != "" {
+		src["external_source"] = sp.externalSrc
+	}
+	ev := map[string]any{
+		"event_id": sp.eventID, "transport_id": sp.eventID, "tenant_id": s.cfg.TenantID,
+		"source":   src,
+		"resource": sp.resource,
+		"kind":     sp.kind, "signal": sp.signal, "severity": sp.severity,
+		"alert_name":  sp.alertName,
+		"occurred_at": sp.occurredAt, "received_at": nowObj(),
+		"event_key": sp.eventID,
+		"labels":    sp.labels, "annotations": sp.annotations,
+	}
+	if sp.startsAt != nil {
+		ev["starts_at"] = sp.startsAt
+	}
+	if sp.rawPayload != "" {
+		ev["raw_payload"] = sp.rawPayload
+	}
+	return json.Marshal(map[string]any{
+		"batch_id": sp.batchID,
+		"events":   []map[string]any{ev},
+	})
+}
+
 // appendGapOccurrence records a synthesized gap marker as an OCCURRENCE.
 func (s *Service) appendGapOccurrence(ev Event) error {
 	eventID := "gap-" + ev.ID
 	if eventID == "gap-" {
 		eventID = fmt.Sprintf("gap-%d", time.Now().UnixNano())
 	}
-	body, _ := json.Marshal(map[string]any{
-		"batch_id": "ht-" + eventID,
-		"events": []map[string]any{{
-			"event_id":     eventID,
-			"transport_id": eventID,
-			"tenant_id":    s.cfg.TenantID,
-			"source":       map[string]any{"source_id": s.cfg.SourceID, "source_type": 3, "external_event_id": eventID, "external_rule_id": "huatuo-sse-gap"},
-			"resource":     map[string]any{"cluster_id": s.cfg.ClusterID},
-			"kind":         2,
-			"signal":       5,
-			"severity":     3, // WARNING — a blind window deserves visibility
-			"alert_name":   s.cfg.AlertNamePrefix + " sse-gap",
-			"occurred_at":  nowObj(),
-			"received_at":  nowObj(),
-			"event_key":    eventID,
-			"labels":       map[string]string{"kind": "sse-gap", "gap_from": ev.GapFrom, "gap_to": ev.GapTo},
-			"annotations":  map[string]string{"detail": fmt.Sprintf("gap %s..%s", ev.GapFrom, ev.GapTo)},
-		}},
+	body, _ := s.buildEnvelope(eventSpec{
+		batchID: "ht-" + eventID, eventID: eventID,
+		kind: 2, signal: 5,
+		severity:    3, // WARNING — a blind window deserves visibility
+		ruleID:      "huatuo-sse-gap",
+		resource:    map[string]any{"cluster_id": s.cfg.ClusterID},
+		alertName:   s.cfg.AlertNamePrefix + " sse-gap",
+		occurredAt:  nowObj(),
+		labels:      map[string]string{"kind": "sse-gap", "gap_from": ev.GapFrom, "gap_to": ev.GapTo},
+		annotations: map[string]string{"detail": fmt.Sprintf("gap %s..%s", ev.GapFrom, ev.GapTo)},
 	})
 	_, err := s.wal.Append(edge.Record{ID: "ht-" + eventID, Body: body, SourceID: s.cfg.SourceID})
 	return err
@@ -280,25 +326,18 @@ func (s *Service) appendGapOccurrence(ev Event) error {
 // the same CE id dedup at the center's receipts layer.
 func (s *Service) appendOccurrence(ce *cloudEvent, eventID string) error {
 	kind := ce.Data.TracerName
-	body, _ := json.Marshal(map[string]any{
-		"batch_id": "ht-" + eventID,
-		"events": []map[string]any{{
-			"event_id":     eventID,
-			"transport_id": eventID,
-			"tenant_id":    s.cfg.TenantID,
-			"source":       map[string]any{"source_id": s.cfg.SourceID, "source_type": 3, "external_event_id": eventID, "external_rule_id": "huatuo-" + kind, "external_source": ce.Source},
-			"resource":     ce.Data.resourceRef(s.cfg.ClusterID),
-			"kind":         2, // OCCURRENCE — no firing/resolved lifecycle (HT-003)
-			"signal":       5, // OCCURRED
-			"severity":     4, // INFO by default; promotion carries the weight
-			"alert_name":   s.cfg.AlertNamePrefix + " " + kind,
-			"occurred_at":  occurredAt(&ce.Data, ce.Time),
-			"received_at":  nowObj(),
-			"event_key":    eventID,
-			"labels":       ce.Data.labels(),
-			"annotations":  map[string]string{"cloudevent_type": ce.Type, "tracer_type": ce.Data.TracerType},
-			"raw_payload":  string(ce.Data.TracerData),
-		}},
+	body, _ := s.buildEnvelope(eventSpec{
+		batchID: "ht-" + eventID, eventID: eventID,
+		kind: 2, signal: 5,
+		severity:    4, // INFO by default; promotion carries the weight
+		ruleID:      "huatuo-" + kind,
+		externalSrc: ce.Source,
+		resource:    ce.Data.resourceRef(s.cfg.ClusterID),
+		alertName:   s.cfg.AlertNamePrefix + " " + kind,
+		occurredAt:  occurredAt(&ce.Data, ce.Time),
+		labels:      ce.Data.labels(),
+		annotations: map[string]string{"cloudevent_type": ce.Type, "tracer_type": ce.Data.TracerType},
+		rawPayload:  string(ce.Data.TracerData),
 	})
 	_, err := s.wal.Append(edge.Record{ID: "ht-" + eventID, Body: body, SourceID: s.cfg.SourceID})
 	return err
@@ -308,25 +347,17 @@ func (s *Service) appendOccurrence(ce *cloudEvent, eventID string) error {
 // stable entity identity — the server-side fingerprint needs the non-empty
 // resource_uid (P0-05: no more "incomplete alert identity" for HUATUO).
 func (s *Service) appendFiring(d *watchEventData, alertName, key, eventID string) error {
-	body, _ := json.Marshal(map[string]any{
-		"batch_id": "htp-" + eventID,
-		"events": []map[string]any{{
-			"event_id":     "htp-" + eventID,
-			"transport_id": "htp-" + eventID,
-			"tenant_id":    s.cfg.TenantID,
-			"source":       map[string]any{"source_id": s.cfg.SourceID, "source_type": 3, "external_event_id": "htp-" + eventID, "external_rule_id": "huatuo-burst"},
-			"resource":     d.resourceRef(s.cfg.ClusterID),
-			"kind":         1, // STATEFUL
-			"signal":       1, // FIRING
-			"severity":     2, // ERROR
-			"alert_name":   alertName,
-			"occurred_at":  nowObj(),
-			"received_at":  nowObj(),
-			"starts_at":    nowObj(),
-			"event_key":    "htp-" + eventID,
-			"labels":       d.labels(),
-			"annotations":  map[string]string{"source_event": eventID, "burst_key": key},
-		}},
+	body, _ := s.buildEnvelope(eventSpec{
+		batchID: "htp-" + eventID, eventID: "htp-" + eventID,
+		kind: 1, signal: 1,
+		severity:    2, // ERROR
+		ruleID:      "huatuo-burst",
+		resource:    d.resourceRef(s.cfg.ClusterID),
+		alertName:   alertName,
+		occurredAt:  nowObj(),
+		startsAt:    nowObj(),
+		labels:      d.labels(),
+		annotations: map[string]string{"source_event": eventID, "burst_key": key},
 	})
 	_, err := s.wal.Append(edge.Record{ID: "htp-" + eventID, Body: body, SourceID: s.cfg.SourceID})
 	return err

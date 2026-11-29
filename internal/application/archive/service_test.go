@@ -7,6 +7,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/example/alert-platform/internal/domain/apperr"
 )
 
 // fakeStore models the PG queue + lease in memory.
@@ -168,11 +170,11 @@ func tr(id string, at time.Time) Transition {
 	return Transition{TenantID: "t", TransitionID: id, InstanceID: "i", ToState: "firing", At: at}
 }
 
-// permanentErr mimics clickhouse.PermanentError via the IsPermanent() hook.
-type permanentErr struct{}
-
-func (permanentErr) Error() string     { return "clickhouse permanent: bad data" }
-func (permanentErr) IsPermanent() bool { return true }
+// permanentErr mimics the ClickHouse writer's rejection via the shared
+// domain/apperr.PermanentError chain (the real client wraps with this type).
+func permanentErr() error {
+	return apperr.Permanent(errors.New("bad data"))
+}
 
 // P10-001：归档按队列工作 —— 包括"迟到/乱序"行（事件时间早于已归档），
 // 因为它们是在插入时入队的，不再被事件时间水位漏掉。
@@ -228,7 +230,7 @@ func TestSingleWriterLease(t *testing.T) {
 // AUD-001：CH 永久拒绝 → 死信（不无限重试）；瞬时错误 → 回 pending。
 func TestPermanentFailIsDeadLetteredNotRetried(t *testing.T) {
 	store := newFakeStore(tr("00000000-0000-0000-0000-000000000004", time.Now()))
-	writer := &fakeWriter{err: permanentErr{}}
+	writer := &fakeWriter{err: permanentErr()}
 	svc := NewService(store, writer, "o")
 	svc.SetTuning(time.Second, 10, 10, 10)
 	if _, err := svc.RunOnce(context.Background()); err != nil {

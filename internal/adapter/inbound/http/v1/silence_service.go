@@ -16,7 +16,6 @@ import (
 	"github.com/example/alert-platform/internal/application/authn"
 	"github.com/example/alert-platform/internal/application/policymgmt"
 	mw "github.com/oekit/middleware"
-	ekiterrors "github.com/oekit/pkg/errors"
 )
 
 // protoTimeOrNow maps an absent timestamppb to now. protojson/proto3 callers
@@ -43,12 +42,10 @@ func silenceToProto(sl *policymgmt.Silence) *v1.Silence {
 // @router /policies/v1/silences [POST]
 func CreateSilence(ctx context.Context, c *app.RequestContext) {
 	var req v1.CreateSilenceRequest
-	if err := c.BindAndValidate(&req); err != nil {
-		mw.Fail(ctx, c, ekiterrors.NewBadRequestError(err.Error()))
+	if !bindReq(ctx, c, &req) {
 		return
 	}
-	if PolicySvc == nil {
-		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(50306, 503, "policy service not wired"))
+	if policySvcOr503(ctx, c) == nil {
 		return
 	}
 	id, ok := requirePerm(ctx, c, authn.PermPoliciesWrite)
@@ -58,12 +55,12 @@ func CreateSilence(ctx context.Context, c *app.RequestContext) {
 	now := time.Now().UTC()
 	startsAt := protoTimeOrNow(req.GetStartsAt(), now)
 	if req.GetEndsAt() == nil {
-		mw.Fail(ctx, c, ekiterrors.NewBadRequestError("ends_at is required"))
+		failBadRequest(ctx, c, errString("ends_at is required"))
 		return
 	}
 	endsAt := protoTimeOrNow(req.GetEndsAt(), now)
 	if !endsAt.After(startsAt) {
-		mw.Fail(ctx, c, ekiterrors.NewBadRequestError("ends_at must be after starts_at"))
+		failBadRequest(ctx, c, errString("ends_at must be after starts_at"))
 		return
 	}
 	sl := &policymgmt.Silence{
@@ -72,7 +69,7 @@ func CreateSilence(ctx context.Context, c *app.RequestContext) {
 		CreatedBy: id.ActorID, Reason: req.GetReason(),
 	}
 	if err := PolicySvc.CreateSilence(ctx, id.TenantID, sl); err != nil {
-		mw.Fail(ctx, c, ekiterrors.NewBadRequestError(err.Error()))
+		failBadRequest(ctx, c, err)
 		return
 	}
 	audit(ctx, id.TenantID, id.ActorID, "silence.create", "silence", sl.SilenceID,
@@ -84,12 +81,10 @@ func CreateSilence(ctx context.Context, c *app.RequestContext) {
 // @router /policies/v1/silences [GET]
 func ListSilences(ctx context.Context, c *app.RequestContext) {
 	var req v1.ListSilencesRequest
-	if err := c.BindAndValidate(&req); err != nil {
-		mw.Fail(ctx, c, ekiterrors.NewBadRequestError(err.Error()))
+	if !bindReq(ctx, c, &req) {
 		return
 	}
-	if PolicySvc == nil {
-		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(50306, 503, "policy service not wired"))
+	if policySvcOr503(ctx, c) == nil {
 		return
 	}
 	id, ok := requirePerm(ctx, c, authn.PermPoliciesRead)
@@ -112,12 +107,10 @@ func ListSilences(ctx context.Context, c *app.RequestContext) {
 // @router /policies/v1/silences/{silence_id}/revoke [POST]
 func RevokeSilence(ctx context.Context, c *app.RequestContext) {
 	var req v1.RevokeSilenceRequest
-	if err := c.BindAndValidate(&req); err != nil {
-		mw.Fail(ctx, c, ekiterrors.NewBadRequestError(err.Error()))
+	if !bindReq(ctx, c, &req) {
 		return
 	}
-	if PolicySvc == nil {
-		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(50306, 503, "policy service not wired"))
+	if policySvcOr503(ctx, c) == nil {
 		return
 	}
 	id, ok := requirePerm(ctx, c, authn.PermPoliciesWrite)
@@ -125,8 +118,7 @@ func RevokeSilence(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 	sl, err := PolicySvc.RevokeSilence(ctx, id.TenantID, c.Param("silence_id"))
-	if err == policymgmt.ErrNotFound {
-		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(40401, 404, "silence not found"))
+	if failOn(ctx, c, err, policymgmt.ErrNotFound, 40401, "silence not found") {
 		return
 	}
 	if err != nil {
@@ -142,12 +134,10 @@ func RevokeSilence(ctx context.Context, c *app.RequestContext) {
 // @router /policies/v1/silences/preview [POST]
 func PreviewSilences(ctx context.Context, c *app.RequestContext) {
 	var req v1.PreviewSilencesRequest
-	if err := c.BindAndValidate(&req); err != nil {
-		mw.Fail(ctx, c, ekiterrors.NewBadRequestError(err.Error()))
+	if !bindReq(ctx, c, &req) {
 		return
 	}
-	if PolicySvc == nil {
-		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(50306, 503, "policy service not wired"))
+	if policySvcOr503(ctx, c) == nil {
 		return
 	}
 	id, ok := requirePerm(ctx, c, authn.PermPoliciesRead)

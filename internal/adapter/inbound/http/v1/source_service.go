@@ -54,8 +54,7 @@ func registryOr503(ctx context.Context, c *app.RequestContext) *sourcereg.Servic
 // @router /sources/v1/{source_id} [GET]
 func GetSource(ctx context.Context, c *app.RequestContext) {
 	var req v1.GetSourceRequest
-	if err := c.BindAndValidate(&req); err != nil {
-		mw.Fail(ctx, c, ekiterrors.NewBadRequestError(err.Error()))
+	if !bindReq(ctx, c, &req) {
 		return
 	}
 	id, ok := requirePerm(ctx, c, authn.PermSourcesRead)
@@ -67,8 +66,7 @@ func GetSource(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 	src, err := reg.Get(ctx, id.TenantID, c.Param("source_id"))
-	if err == sourcereg.ErrNotFound {
-		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(40401, 404, "source not found"))
+	if failOn(ctx, c, err, sourcereg.ErrNotFound, 40401, "source not found") {
 		return
 	}
 	if err != nil {
@@ -82,8 +80,7 @@ func GetSource(ctx context.Context, c *app.RequestContext) {
 // @router /sources/v1 [POST]
 func CreateSource(ctx context.Context, c *app.RequestContext) {
 	var req v1.CreateSourceRequest
-	if err := c.BindAndValidate(&req); err != nil {
-		mw.Fail(ctx, c, ekiterrors.NewBadRequestError(err.Error()))
+	if !bindReq(ctx, c, &req) {
 		return
 	}
 	id, ok := requirePerm(ctx, c, authn.PermSourcesWrite)
@@ -106,7 +103,7 @@ func CreateSource(ctx context.Context, c *app.RequestContext) {
 		ClusterID:     req.GetClusterId(),
 	})
 	if err != nil {
-		mw.Fail(ctx, c, ekiterrors.NewBadRequestError(err.Error()))
+		failBadRequest(ctx, c, err)
 		return
 	}
 	audit(ctx, id.TenantID, id.ActorID, "source.create", "source", src.SourceID,
@@ -118,8 +115,7 @@ func CreateSource(ctx context.Context, c *app.RequestContext) {
 // @router /sources/v1 [GET]
 func ListSources(ctx context.Context, c *app.RequestContext) {
 	var req v1.ListSourcesRequest
-	if err := c.BindAndValidate(&req); err != nil {
-		mw.Fail(ctx, c, ekiterrors.NewBadRequestError(err.Error()))
+	if !bindReq(ctx, c, &req) {
 		return
 	}
 	id, ok := requirePerm(ctx, c, authn.PermSourcesRead)
@@ -146,8 +142,7 @@ func ListSources(ctx context.Context, c *app.RequestContext) {
 // @router /sources/v1/{source_id}:set-enabled [POST]
 func SetSourceEnabled(ctx context.Context, c *app.RequestContext) {
 	var req v1.SetSourceEnabledRequest
-	if err := c.BindAndValidate(&req); err != nil {
-		mw.Fail(ctx, c, ekiterrors.NewBadRequestError(err.Error()))
+	if !bindReq(ctx, c, &req) {
 		return
 	}
 	id, ok := requirePerm(ctx, c, authn.PermSourcesWrite)
@@ -159,8 +154,7 @@ func SetSourceEnabled(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 	src, err := reg.SetEnabled(ctx, id.TenantID, c.Param("source_id"), req.GetEnabled())
-	if err == sourcereg.ErrNotFound {
-		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(40401, 404, "source not found"))
+	if failOn(ctx, c, err, sourcereg.ErrNotFound, 40401, "source not found") {
 		return
 	}
 	if err != nil {
@@ -176,8 +170,7 @@ func SetSourceEnabled(ctx context.Context, c *app.RequestContext) {
 // @router /sources/v1/{source_id}:revoke-credential [POST]
 func RevokeCredential(ctx context.Context, c *app.RequestContext) {
 	var req v1.RevokeCredentialRequest
-	if err := c.BindAndValidate(&req); err != nil {
-		mw.Fail(ctx, c, ekiterrors.NewBadRequestError(err.Error()))
+	if !bindReq(ctx, c, &req) {
 		return
 	}
 	id, ok := requirePerm(ctx, c, authn.PermSourcesWrite)
@@ -189,8 +182,7 @@ func RevokeCredential(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 	src, err := reg.RevokeCredential(ctx, id.TenantID, c.Param("source_id"))
-	if err == sourcereg.ErrNotFound {
-		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(40401, 404, "source not found"))
+	if failOn(ctx, c, err, sourcereg.ErrNotFound, 40401, "source not found") {
 		return
 	}
 	if err != nil {

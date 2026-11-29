@@ -3,7 +3,7 @@
 package kafka
 
 import (
-	oekitmetrics "github.com/oekit/metrics"
+	"github.com/example/alert-platform/internal/application/metricsutil"
 	"github.com/prometheus/client_golang/prometheus"
 )
 
@@ -19,11 +19,5 @@ var (
 )
 
 func init() {
-	for _, c := range []prometheus.Collector{consumerLag, dlqQuarantined} {
-		if err := oekitmetrics.Registry.Register(c); err != nil {
-			if _, ok := err.(prometheus.AlreadyRegisteredError); !ok {
-				panic(err)
-			}
-		}
-	}
+	metricsutil.Register(consumerLag, dlqQuarantined)
 }

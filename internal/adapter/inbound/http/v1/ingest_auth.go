@@ -17,6 +17,7 @@ import (
 	ekiterrors "github.com/oekit/pkg/errors"
 
 	eventv1 "github.com/example/alert-platform/gen/go/alert/event/v1"
+	"github.com/example/alert-platform/internal/adapter/inbound/http/httputil"
 	"github.com/example/alert-platform/internal/application/ingest"
 	"github.com/example/alert-platform/internal/application/sourcereg"
 )
@@ -46,7 +47,7 @@ func IngestAuthMiddleware() app.HandlerFunc {
 			return
 		}
 		if edgeID := string(c.GetHeader("X-Edge-Id")); edgeID != "" {
-			ident, err := SourceRegistry.AuthenticateEdge(ctx, bearerToken(c))
+			ident, err := SourceRegistry.AuthenticateEdge(ctx, httputil.BearerToken(c))
 			if err != nil {
 				authFailure(ctx, c, err)
 				return
@@ -54,7 +55,7 @@ func IngestAuthMiddleware() app.HandlerFunc {
 			c.Set(ctxKeyAuthEdge, ident)
 			return
 		}
-		src, err := SourceRegistry.Authenticate(ctx, bearerToken(c))
+		src, err := SourceRegistry.Authenticate(ctx, httputil.BearerToken(c))
 		if err != nil {
 			authFailure(ctx, c, err)
 			return

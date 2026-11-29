@@ -1,9 +1,9 @@
 package edge
 
 import (
+	"github.com/example/alert-platform/internal/application/metricsutil"
 	"sync"
 
-	oekitmetrics "github.com/oekit/metrics"
 	"github.com/prometheus/client_golang/prometheus"
 )
 
@@ -25,13 +25,7 @@ var registerOnce sync.Once
 
 func registerMetrics() {
 	registerOnce.Do(func() {
-		for _, c := range []prometheus.Collector{walRejectedTotal, uploadPoisonTotal} {
-			if err := oekitmetrics.Registry.Register(c); err != nil {
-				if _, ok := err.(prometheus.AlreadyRegisteredError); !ok {
-					panic(err)
-				}
-			}
-		}
+		metricsutil.Register(walRejectedTotal, uploadPoisonTotal)
 	})
 }
 

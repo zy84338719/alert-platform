@@ -10,6 +10,7 @@ import (
 
 	"github.com/cloudwego/hertz/pkg/app"
 
+	"github.com/example/alert-platform/internal/adapter/inbound/http/httputil"
 	"github.com/example/alert-platform/internal/application/authn"
 	"github.com/oekit/logx"
 	mw "github.com/oekit/middleware"
@@ -40,7 +41,7 @@ func requirePerm(ctx context.Context, c *app.RequestContext, permission string) 
 		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(50305, 503, "authn not wired"))
 		return nil, false
 	}
-	token := bearerToken(c)
+	token := httputil.BearerToken(c)
 	id, err := Authn.Require(ctx, token, permission)
 	if err != nil {
 		switch err {

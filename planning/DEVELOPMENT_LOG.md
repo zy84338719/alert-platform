@@ -1255,3 +1255,58 @@ P9-CH-01 ClickHouse 归档（INC-007 联动）、P9-INT-01 真实集成（BLOCKE
   周引用 100% 可解析；依赖 id 核验通过（历史行 3 个描述性 dep 写法 R27/P1-04/P10-001/002
   非 FK，未动）。
 - 路线图 P12 段已加细化指针；issue #9 同步。
+
+---
+
+## 2026-11-30 · R32：全仓重复逻辑审计与去重重构（40+ 项，4 真 bug 修复）
+
+- **审计方法**：4 个分层审计（application / infrastructure / HTTP 适配层 / 机械扫描）+ jscpd
+  全仓克隆检测（86 块 / 773 行 2.88%），全部发现逐条亲验后按严重度重构，基线
+  7105603 全绿（build/test/lint 0 issues/deps-lint）起步。
+- **修复的真 bug（4）**：
+  1. **archive 死信失效（P1）**：`archive.isPermanent` 按 `IsPermanent() bool` 方法做
+     duck-typing，而 clickhouse/processor 的 PermanentError 只有包级函数没有该方法（唯一
+     实现者是一个测试假类型）——CH 永久拒绝被当瞬时错误无限重试。统一到新
+     `internal/domain/apperr.PermanentError`（errors.As），测试假类型同步改真类型。
+  2. **policymgmt Matcher MustCompile panic 风险**：预览路径对脏数据（绕过保存校验的正则）
+     会 panic；routing 用 Compile 静默不匹配——同一份数据两种行为。Matcher/RouteReceiver
+     改为 `routing` 类型别名，validateMatchers/matchOne/窗口判断三套副本删除，统一走
+     `routing.ValidateMatchers/Matches/CoversWindow`（脏数据降级为不匹配，与求值路径一致）。
+  3. **503 错误码撞码**：metrics 抄了 policy 的 50306、history 抄了 incident 的 50307
+     （同码不同文案）。收敛进 `v1/respond.go` 一张表：50308=metrics、50309=history，
+     503xx 一码一面（无客户端依赖，console 不解析该码）。
+  4. **testenv probeKafka 吃 DefaultTransport 缓存**：与 producer.Ping（AUD-013）同构的
+     失效模式——同进程多次探测时缓存 warm 后"永不失败"。改专用 cancellable transport。
+- **提取的共享层（新增 8 文件：下列 7 项 + `v1/respond.go`）**：`domain/apperr`（永久错误契约）、`domain/credential.Hash`
+  （三处 token sha256 一算法；sourcereg 保持无盐字节兼容——加盐需迁移存量哈希，超出本次保真
+  重构范围，**待拍板**）、`application/metricsutil.Register`（11 站注册样板）、`application/worker.
+  LeasedLoop`（telemetry/retention/escalation/archive/relay 五个租约循环一套脚手架；空 owner
+  由"每 tick 空 uuid 报错"改为跳过租约）、`adapter/.../httputil.BearerToken`（v1+edgegw 两份
+  逐字副本）、`infrastructure/httpx`（NewClient 统一 TLS1.2 下限——此前仅 sseclient 有——
+  + Snippet）、`postgres/pgboot.go`（OpenPoolFromConfig/RegisterPGCheck，worker 的
+  mustDuration* 删除并入 platform.ParseDurationOr）。
+- **postgres 包内收敛**：ArchiveStore 逐字复制的 component_leases SQL 并回包级
+  acquireLeaseRow/releaseLeaseRow；applyEvent 8 处 commit 样板 → commitOutcome；transition
+  +archive_queue 两段写入 → insertTransitionWithArchive（AUD-005 的 event_id 内嵌
+  transitionID 语义保真）；MarkStaleBySources 复用 insertDomainOutbox；notification_outbox
+  大 INSERT ×2 → insertNotificationTask、默认 channel 查找 ×2 → defaultChannelID；
+  audit_logs 内联 ×5 → writeAuditTx（details 为服务端字段，Sanitize 仍只在 wire 面
+  WriteAudit）；offsetToken/pageLimitClause/nextOffsetToken 分页三件套；touchObserved ×2；
+  seconds/formatInt 手写实现删除；死类型 EscalationCandidate（store.go 本地版零引用）删除。
+- **HTTP 适配层收敛**：v1 包 27 处 BindAndValidate+400 → bindReq（ingest 因带拒绝指标记账保留
+  原样）；not-wired 503 守卫原 33 处中 21 处（+metrics 2 处 "not configured"）→ 六个 svcOr503
+  helper（23 个调用点），其余 11 处为刻意保留的裸 JSON 运维面/中间件/vendor 信封、1 处沿用
+  既有 registryOr503；14 处哨兵映射 → failOn/failBadRequest（`v1/respond.go` 一文件承载，
+  信封与检查顺序逐 handler 保真）；extwebhook 双 vendor handler → vendorWebhook 工厂
+  （签名与 translate.DeepFlowBatch/AlertManagerBatch 完全一致）；platform_api/audit_api 的
+  裸 JSON 信封**刻意保留**（手写运维面契约，改信封会破坏客户端）。
+- **明确不合并的"重复"（含理由）**：backoff 四套（1s/30s、1ms/1s、500ms 移位、full-jitter
+  ——语义各异强合会变时序）；deepflow vs alertmanager 观测 key（拼接 vs 哈希，改键会破坏
+  在途事件去重连续性，留待 P12 统一规范）；edge 认证两处（vendor 与 ingest 信封/记账刻意
+  不同）；scripts 12 个 drill 的 step/fail 公共段（drill 是已验证证据链且本机无法复跑，
+  不冒险）；withTx 16 处与 scanOne 泛型（纯样板、改写风险大于收益，建议后续）。
+- **验证**：make check 全绿（validate-package 重生成 374 文件（含本轮新增 8 个）/ deps-lint
+  45 包 / build / test 全过 / lint 0 issues）；postgres 集成测试单独复跑 exit 0（make check
+  首轮失败为并行测试的 testcontainers 资源争抢，非代码问题）。其后仅删除 lint 报告的两个
+  未用包装函数（edgegw.bearer / lease_store.seconds，零引用，go vet 全量含测试 exit 0），
+  build/lint/manifest/validate-package 复跑通过。Owner 确认后随本条目同一提交推送 main。

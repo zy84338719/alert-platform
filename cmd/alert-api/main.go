@@ -61,10 +61,7 @@ func main() {
 
 	// Source registry (ING-003): pgxpool connects lazily; a down PG fails the
 	// vendor-webhook auth path (and readyz) instead of the whole process.
-	pool, err := postgres.OpenPool(context.Background(), cfg.PGDSN, cfg.PGPoolMaxConns,
-		platform.ParseDurationOr(cfg.PGStatementTimeout, 5*time.Second),
-		platform.ParseDurationOr(cfg.PGLockTimeout, 2*time.Second),
-		platform.ParseDurationOr(cfg.PGIdleTxTimeout, 30*time.Second))
+	pool, err := postgres.OpenPoolFromConfig(context.Background(), cfg)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -100,11 +97,7 @@ func main() {
 			ObjectType: objectType, ObjectID: objectID, Details: details,
 		})
 	})
-	platform.RegisterRuntimeCheck("postgres", func(ctx context.Context) error {
-		pingCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-		defer cancel()
-		return pool.Ping(pingCtx)
-	})
+	postgres.RegisterPGCheck(pool)
 	// AUD-013: ingest accepts events into Kafka, so broker reachability is a
 	// readiness dependency — a live PG alone must not report "ready" while
 	// every publish fails. ALERT_KAFKA_READINESS=false is the explicit escape

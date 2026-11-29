@@ -13,7 +13,6 @@ import (
 	"github.com/example/alert-platform/internal/application/authn"
 	"github.com/example/alert-platform/internal/application/policymgmt"
 	mw "github.com/oekit/middleware"
-	ekiterrors "github.com/oekit/pkg/errors"
 )
 
 func channelToProto(ch *policymgmt.Channel) *v1.Channel {
@@ -27,12 +26,10 @@ func channelToProto(ch *policymgmt.Channel) *v1.Channel {
 // @router /channels/v1 [POST]
 func CreateChannel(ctx context.Context, c *app.RequestContext) {
 	var req v1.CreateChannelRequest
-	if err := c.BindAndValidate(&req); err != nil {
-		mw.Fail(ctx, c, ekiterrors.NewBadRequestError(err.Error()))
+	if !bindReq(ctx, c, &req) {
 		return
 	}
-	if PolicySvc == nil {
-		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(50306, 503, "policy service not wired"))
+	if policySvcOr503(ctx, c) == nil {
 		return
 	}
 	id, ok := requirePerm(ctx, c, authn.PermChannelsWrite)
@@ -45,7 +42,7 @@ func CreateChannel(ctx context.Context, c *app.RequestContext) {
 		IsDefault: req.GetIsDefault(),
 	}
 	if err := PolicySvc.CreateChannel(ctx, id.TenantID, ch); err != nil {
-		mw.Fail(ctx, c, ekiterrors.NewBadRequestError(err.Error()))
+		failBadRequest(ctx, c, err)
 		return
 	}
 	audit(ctx, id.TenantID, id.ActorID, "channel.create", "channel", ch.ChannelID,
@@ -57,12 +54,10 @@ func CreateChannel(ctx context.Context, c *app.RequestContext) {
 // @router /channels/v1 [GET]
 func ListChannels(ctx context.Context, c *app.RequestContext) {
 	var req v1.ListChannelsRequest
-	if err := c.BindAndValidate(&req); err != nil {
-		mw.Fail(ctx, c, ekiterrors.NewBadRequestError(err.Error()))
+	if !bindReq(ctx, c, &req) {
 		return
 	}
-	if PolicySvc == nil {
-		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(50306, 503, "policy service not wired"))
+	if policySvcOr503(ctx, c) == nil {
 		return
 	}
 	// AUD-016: listing is a READ operation; the write permission here locked
@@ -87,12 +82,10 @@ func ListChannels(ctx context.Context, c *app.RequestContext) {
 // @router /channels/v1/{channel_id}/set-enabled [POST]
 func SetChannelEnabled(ctx context.Context, c *app.RequestContext) {
 	var req v1.SetChannelEnabledRequest
-	if err := c.BindAndValidate(&req); err != nil {
-		mw.Fail(ctx, c, ekiterrors.NewBadRequestError(err.Error()))
+	if !bindReq(ctx, c, &req) {
 		return
 	}
-	if PolicySvc == nil {
-		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(50306, 503, "policy service not wired"))
+	if policySvcOr503(ctx, c) == nil {
 		return
 	}
 	id, ok := requirePerm(ctx, c, authn.PermChannelsWrite)
@@ -100,8 +93,7 @@ func SetChannelEnabled(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 	ch, err := PolicySvc.SetChannelEnabled(ctx, id.TenantID, c.Param("channel_id"), req.GetEnabled())
-	if err == policymgmt.ErrNotFound {
-		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(40401, 404, "channel not found"))
+	if failOn(ctx, c, err, policymgmt.ErrNotFound, 40401, "channel not found") {
 		return
 	}
 	if err != nil {

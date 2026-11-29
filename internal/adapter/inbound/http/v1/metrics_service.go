@@ -30,16 +30,14 @@ func SetMetricsQuery(svc *metricsquery.Service) { MetricsQuery = svc }
 // @router /metrics/v1/catalog [GET]
 func MetricsCatalog(ctx context.Context, c *app.RequestContext) {
 	var req metricsv1.MetricsCatalogRequest
-	if err := c.BindAndValidate(&req); err != nil {
-		mw.Fail(ctx, c, ekiterrors.NewBadRequestError(err.Error()))
+	if !bindReq(ctx, c, &req) {
 		return
 	}
 	id, ok := requirePerm(ctx, c, authn.PermAlertsRead)
 	if !ok {
 		return
 	}
-	if MetricsQuery == nil {
-		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(50306, 503, "metrics backend not configured"))
+	if metricsSvcOr503(ctx, c) == nil {
 		return
 	}
 	// P10-006: tenant users see only tenant-tier entries; cross-tenant
@@ -58,16 +56,14 @@ func MetricsCatalog(ctx context.Context, c *app.RequestContext) {
 // @router /metrics/v1/query [GET]
 func MetricsQueryRange(ctx context.Context, c *app.RequestContext) {
 	var req metricsv1.MetricsQueryRangeRequest
-	if err := c.BindAndValidate(&req); err != nil {
-		mw.Fail(ctx, c, ekiterrors.NewBadRequestError(err.Error()))
+	if !bindReq(ctx, c, &req) {
 		return
 	}
 	id, ok := requirePerm(ctx, c, authn.PermAlertsRead)
 	if !ok {
 		return
 	}
-	if MetricsQuery == nil {
-		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(50306, 503, "metrics backend not configured"))
+	if metricsSvcOr503(ctx, c) == nil {
 		return
 	}
 	// GET parameters: hertz's BindAndValidate covers the body; api.query

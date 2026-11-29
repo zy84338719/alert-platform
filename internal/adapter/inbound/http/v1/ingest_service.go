@@ -32,9 +32,8 @@ func PushBatch(ctx context.Context, c *app.RequestContext) {
 		mw.Fail(ctx, c, ekiterrors.NewBadRequestError(err.Error()))
 		return
 	}
-	if Ingest == nil {
+	if ingestSvcOr503(ctx, c) == nil {
 		ingest.RecordRejected("unavailable")
-		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(50300, 503, "ingest service not wired"))
 		return
 	}
 	// P0-03/P8-P0-02: the pusher identity is the credential-bound one — never the

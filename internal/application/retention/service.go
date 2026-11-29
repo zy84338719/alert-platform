@@ -9,6 +9,8 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 
+	"github.com/example/alert-platform/internal/application/ops"
+	"github.com/example/alert-platform/internal/application/worker"
 	"github.com/oekit/logx"
 )
 
@@ -20,10 +22,9 @@ type Store interface {
 }
 
 // ExtraStore is the secondary cleanup surface (RETN-002: notifications+audit).
-type ExtraStore interface {
-	CleanupNotifications(ctx context.Context, olderThan time.Time) (int64, error)
-	CleanupAudit(ctx context.Context, olderThan time.Time) (int64, error)
-}
+// Aliases ops.RetentionStore — one definition; ops owns the port (MC-002),
+// retention consumes it.
+type ExtraStore = ops.RetentionStore
 
 type multiStore struct {
 	Store
@@ -107,31 +108,21 @@ func (s *Service) SetOwner(owner string) { s.owner = owner }
 func (s *Service) Run(ctx context.Context) error {
 	logx.CtxInfo(ctx, "retention job started",
 		"window", s.window.String(), "interval", s.interval.String())
-	ticker := time.NewTicker(s.interval)
-	defer ticker.Stop()
-	defer func() {
-		if s.leaser != nil && s.owner != "" {
-			_ = s.leaser.ReleaseNamedLease(context.Background(), "retention.cleanup", s.owner)
+	loop := worker.LeasedLoop{
+		Interval: s.interval, Name: "retention",
+		Task: func(ctx context.Context) { s.RunOnce(ctx) },
+	}
+	if s.leaser != nil && s.owner != "" {
+		name := "retention.cleanup"
+		loop.Owner = s.owner
+		loop.Acquire = func(ctx context.Context, owner string, ttl time.Duration) (bool, error) {
+			return s.leaser.AcquireNamedLease(ctx, name, owner, ttl)
 		}
-	}()
-	for {
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-ticker.C:
-			if s.leaser != nil && s.owner != "" {
-				ok, err := s.leaser.AcquireNamedLease(ctx, "retention.cleanup", s.owner, s.interval*3)
-				if err != nil {
-					logx.CtxError(ctx, "retention lease failed", logx.ErrKey, err)
-					continue
-				}
-				if !ok {
-					continue // another replica owns this tick
-				}
-			}
-			s.RunOnce(ctx)
+		loop.Release = func(ctx context.Context, owner string) error {
+			return s.leaser.ReleaseNamedLease(ctx, name, owner)
 		}
 	}
+	return loop.Run(ctx)
 }
 
 // RunOnce performs one cleanup pass (tests/ops).

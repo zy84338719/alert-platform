@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/example/alert-platform/internal/application/metricsquery"
+	"github.com/example/alert-platform/internal/infrastructure/httpx"
 )
 
 // Client talks to the Prometheus HTTP API.
@@ -25,7 +26,7 @@ type Client struct {
 
 // New builds a client; empty base yields a client that fails all queries.
 func New(base string) *Client {
-	return &Client{base: strings.TrimRight(base, "/"), hc: &http.Client{Timeout: 10 * time.Second}}
+	return &Client{base: strings.TrimRight(base, "/"), hc: httpx.NewClient(10 * time.Second)}
 }
 
 // maxSeries bounds the response size (defense against runaway cardinality).
@@ -115,9 +116,5 @@ func parseValues(values [][2]json.RawMessage) ([][2]float64, error) {
 }
 
 func snippet(b []byte) string {
-	s := strings.TrimSpace(string(b))
-	if len(s) > 200 {
-		s = s[:200]
-	}
-	return s
+	return httpx.Snippet(b, 200)
 }

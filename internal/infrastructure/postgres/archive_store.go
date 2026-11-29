@@ -2,10 +2,8 @@ package postgres
 
 import (
 	"context"
-	"errors"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/example/alert-platform/internal/application/archive"
@@ -25,29 +23,12 @@ const archiveLeaseName = "archive.transitions"
 // AcquireLease renews the single-writer lease. False means another live owner
 // holds it (N worker replicas must not run N archivers).
 func (s *ArchiveStore) AcquireLease(ctx context.Context, owner string, ttl time.Duration) (bool, error) {
-	var got string
-	err := s.pool.QueryRow(ctx, `
-		INSERT INTO component_leases (name, owner, expires_at)
-		VALUES ($1, $2, now() + $3::bigint * interval '1 second')
-		ON CONFLICT (name) DO UPDATE
-		SET owner=EXCLUDED.owner, expires_at=EXCLUDED.expires_at, updated_at=now()
-		WHERE component_leases.owner = $2::uuid OR component_leases.expires_at < now()
-		RETURNING owner::text`,
-		archiveLeaseName, owner, int64(ttl.Seconds())).Scan(&got)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return got == owner, nil
+	return acquireLeaseRow(ctx, s.pool, archiveLeaseName, owner, ttl)
 }
 
 // ReleaseLease drops the lease if this owner still holds it.
 func (s *ArchiveStore) ReleaseLease(ctx context.Context, owner string) error {
-	_, err := s.pool.Exec(ctx,
-		`DELETE FROM component_leases WHERE name=$1 AND owner=$2::uuid`, archiveLeaseName, owner)
-	return err
+	return releaseLeaseRow(ctx, s.pool, archiveLeaseName, owner)
 }
 
 // ClaimTransitions claims pending rows or lease-expired inflight rows,

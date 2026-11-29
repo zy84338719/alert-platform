@@ -4,9 +4,9 @@
 package ingest
 
 import (
+	"github.com/example/alert-platform/internal/application/metricsutil"
 	"time"
 
-	oekitmetrics "github.com/oekit/metrics"
 	"github.com/prometheus/client_golang/prometheus"
 )
 
@@ -33,13 +33,7 @@ func init() {
 // registerMetrics tolerates AlreadyRegistered (multiple test binaries import
 // the package but each process registers once; keeps panics for real errors).
 func registerMetrics(cs ...prometheus.Collector) {
-	for _, c := range cs {
-		if err := oekitmetrics.Registry.Register(c); err != nil {
-			if _, ok := err.(prometheus.AlreadyRegisteredError); !ok {
-				panic(err)
-			}
-		}
-	}
+	metricsutil.Register(cs...)
 }
 
 // RecordAccepted counts successfully enqueued events.

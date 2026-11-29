@@ -14,7 +14,6 @@ import (
 	"github.com/example/alert-platform/internal/application/authn"
 	"github.com/example/alert-platform/internal/application/incident"
 	mw "github.com/oekit/middleware"
-	ekiterrors "github.com/oekit/pkg/errors"
 )
 
 // IncidentSvc is bound by cmd wiring; nil fails closed (503).
@@ -52,12 +51,10 @@ func incidentStatusToProto(s string) v1.IncidentStatus {
 // @router /incidents/v1/{incident_id}/acknowledge [POST]
 func AcknowledgeIncident(ctx context.Context, c *app.RequestContext) {
 	var req v1.AcknowledgeIncidentRequest
-	if err := c.BindAndValidate(&req); err != nil {
-		mw.Fail(ctx, c, ekiterrors.NewBadRequestError(err.Error()))
+	if !bindReq(ctx, c, &req) {
 		return
 	}
-	if IncidentSvc == nil {
-		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(50307, 503, "incident service not wired"))
+	if incidentSvcOr503(ctx, c, false) == nil {
 		return
 	}
 	id, ok := requirePerm(ctx, c, authn.PermAlertsAck)
@@ -66,15 +63,12 @@ func AcknowledgeIncident(ctx context.Context, c *app.RequestContext) {
 	}
 	in, err := IncidentSvc.Acknowledge(ctx, id.TenantID, c.Param("incident_id"), id.ActorID,
 		req.GetIdempotencyKey(), int64(req.GetExpectedVersion()))
-	switch {
-	case err == incident.ErrNotFound:
-		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(40401, 404, "incident not found"))
+	if failOn(ctx, c, err, incident.ErrNotFound, 40401, "incident not found") ||
+		failOn(ctx, c, err, incident.ErrVersionConflict, 40901, "expected_version conflict") {
 		return
-	case err == incident.ErrVersionConflict:
-		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(40901, 409, "expected_version conflict"))
-		return
-	case err != nil:
-		mw.Fail(ctx, c, ekiterrors.NewBadRequestError(err.Error()))
+	}
+	if err != nil {
+		failBadRequest(ctx, c, err)
 		return
 	}
 	audit(ctx, id.TenantID, id.ActorID, "incident.ack", "incident", in.IncidentID,
@@ -86,12 +80,10 @@ func AcknowledgeIncident(ctx context.Context, c *app.RequestContext) {
 // @router /incidents/v1 [GET]
 func ListIncidents(ctx context.Context, c *app.RequestContext) {
 	var req v1.ListIncidentsRequest
-	if err := c.BindAndValidate(&req); err != nil {
-		mw.Fail(ctx, c, ekiterrors.NewBadRequestError(err.Error()))
+	if !bindReq(ctx, c, &req) {
 		return
 	}
-	if IncidentSvc == nil {
-		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(50307, 503, "incident service not wired"))
+	if incidentSvcOr503(ctx, c, false) == nil {
 		return
 	}
 	id, ok := requirePerm(ctx, c, authn.PermAlertsRead)
@@ -100,7 +92,7 @@ func ListIncidents(ctx context.Context, c *app.RequestContext) {
 	}
 	items, next, err := IncidentSvc.List(ctx, id.TenantID, req.GetStatus(), int(req.GetPageSize()), req.GetPageToken())
 	if err != nil {
-		mw.Fail(ctx, c, ekiterrors.NewBadRequestError(err.Error()))
+		failBadRequest(ctx, c, err)
 		return
 	}
 	out := &v1.ListIncidentsResponse{NextPageToken: next}
@@ -114,12 +106,10 @@ func ListIncidents(ctx context.Context, c *app.RequestContext) {
 // @router /incidents/v1/{incident_id} [GET]
 func GetIncident(ctx context.Context, c *app.RequestContext) {
 	var req v1.GetIncidentRequest
-	if err := c.BindAndValidate(&req); err != nil {
-		mw.Fail(ctx, c, ekiterrors.NewBadRequestError(err.Error()))
+	if !bindReq(ctx, c, &req) {
 		return
 	}
-	if IncidentSvc == nil {
-		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(50307, 503, "incident service not wired"))
+	if incidentSvcOr503(ctx, c, false) == nil {
 		return
 	}
 	id, ok := requirePerm(ctx, c, authn.PermAlertsRead)
@@ -127,8 +117,7 @@ func GetIncident(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 	in, err := IncidentSvc.Get(ctx, id.TenantID, c.Param("incident_id"))
-	if err == incident.ErrNotFound {
-		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(40401, 404, "incident not found"))
+	if failOn(ctx, c, err, incident.ErrNotFound, 40401, "incident not found") {
 		return
 	}
 	if err != nil {
@@ -145,12 +134,10 @@ func GetIncident(ctx context.Context, c *app.RequestContext) {
 // @router /incidents/v1/{incident_id}/detail [GET]
 func GetIncidentDetail(ctx context.Context, c *app.RequestContext) {
 	var req v1.GetIncidentDetailRequest
-	if err := c.BindAndValidate(&req); err != nil {
-		mw.Fail(ctx, c, ekiterrors.NewBadRequestError(err.Error()))
+	if !bindReq(ctx, c, &req) {
 		return
 	}
-	if IncidentSvc == nil {
-		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(50307, 503, "incident service not wired"))
+	if incidentSvcOr503(ctx, c, false) == nil {
 		return
 	}
 	id, ok := requirePerm(ctx, c, authn.PermAlertsRead)
@@ -158,8 +145,7 @@ func GetIncidentDetail(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 	d, err := IncidentSvc.GetDetail(ctx, id.TenantID, c.Param("incident_id"))
-	if err == incident.ErrNotFound {
-		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(40401, 404, "incident not found"))
+	if failOn(ctx, c, err, incident.ErrNotFound, 40401, "incident not found") {
 		return
 	}
 	if err != nil {
@@ -189,12 +175,10 @@ func GetIncidentDetail(ctx context.Context, c *app.RequestContext) {
 // @router /incidents/v1/{incident_id}/link/{instance_id} [POST]
 func LinkAlert(ctx context.Context, c *app.RequestContext) {
 	var req v1.LinkAlertRequest
-	if err := c.BindAndValidate(&req); err != nil {
-		mw.Fail(ctx, c, ekiterrors.NewBadRequestError(err.Error()))
+	if !bindReq(ctx, c, &req) {
 		return
 	}
-	if IncidentSvc == nil || LinkStore == nil {
-		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(50307, 503, "incident service not wired"))
+	if incidentSvcOr503(ctx, c, true) == nil {
 		return
 	}
 	id, ok := requirePerm(ctx, c, authn.PermAlertsAck)
@@ -202,16 +186,12 @@ func LinkAlert(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 	version, err := IncidentSvc.LinkAlert(ctx, LinkStore, id.TenantID, c.Param("incident_id"), c.Param("instance_id"), id.ActorID, int64(req.GetExpectedVersion()))
-	if err == incident.ErrVersionConflict {
-		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(40901, 409, "expected_version conflict"))
-		return
-	}
-	if err == incident.ErrNotFound {
-		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(40401, 404, "incident or alert not found"))
+	if failOn(ctx, c, err, incident.ErrVersionConflict, 40901, "expected_version conflict") ||
+		failOn(ctx, c, err, incident.ErrNotFound, 40401, "incident or alert not found") {
 		return
 	}
 	if err != nil {
-		mw.Fail(ctx, c, ekiterrors.NewBadRequestError(err.Error()))
+		failBadRequest(ctx, c, err)
 		return
 	}
 	audit(ctx, id.TenantID, id.ActorID, "incident.link_alert", "incident", req.GetIncidentId(),
@@ -223,12 +203,10 @@ func LinkAlert(ctx context.Context, c *app.RequestContext) {
 // @router /incidents/v1/{incident_id}/unlink/{instance_id} [POST]
 func UnlinkAlert(ctx context.Context, c *app.RequestContext) {
 	var req v1.UnlinkAlertRequest
-	if err := c.BindAndValidate(&req); err != nil {
-		mw.Fail(ctx, c, ekiterrors.NewBadRequestError(err.Error()))
+	if !bindReq(ctx, c, &req) {
 		return
 	}
-	if IncidentSvc == nil || LinkStore == nil {
-		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(50307, 503, "incident service not wired"))
+	if incidentSvcOr503(ctx, c, true) == nil {
 		return
 	}
 	id, ok := requirePerm(ctx, c, authn.PermAlertsAck)
@@ -236,7 +214,7 @@ func UnlinkAlert(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 	if err := IncidentSvc.UnlinkAlert(ctx, LinkStore, id.TenantID, c.Param("incident_id"), c.Param("instance_id"), id.ActorID); err != nil {
-		mw.Fail(ctx, c, ekiterrors.NewBadRequestError(err.Error()))
+		failBadRequest(ctx, c, err)
 		return
 	}
 	audit(ctx, id.TenantID, id.ActorID, "incident.unlink_alert", "incident", req.GetIncidentId(),

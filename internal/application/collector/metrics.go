@@ -3,7 +3,7 @@
 package collector
 
 import (
-	oekitmetrics "github.com/oekit/metrics"
+	"github.com/example/alert-platform/internal/application/metricsutil"
 	"github.com/prometheus/client_golang/prometheus"
 )
 
@@ -13,9 +13,5 @@ var sseGapTotal = prometheus.NewCounter(prometheus.CounterOpts{
 })
 
 func init() {
-	if err := oekitmetrics.Registry.Register(sseGapTotal); err != nil {
-		if _, ok := err.(prometheus.AlreadyRegisteredError); !ok {
-			panic(err)
-		}
-	}
+	metricsutil.Register(sseGapTotal)
 }

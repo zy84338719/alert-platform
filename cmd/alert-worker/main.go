@@ -62,10 +62,7 @@ func main() {
 	// The processor consume loop blocks the primary goroutine; relay and the
 	// health scheduler run beside it. Everything stops with the app context.
 	run := func(ctx context.Context) error {
-		pool, err := postgres.OpenPool(ctx, cfg.PGDSN, cfg.PGPoolMaxConns,
-			platform.ParseDurationOr(cfg.PGStatementTimeout, 5*time.Second),
-			platform.ParseDurationOr(cfg.PGLockTimeout, 2*time.Second),
-			platform.ParseDurationOr(cfg.PGIdleTxTimeout, 30*time.Second))
+		pool, err := postgres.OpenPoolFromConfig(ctx, cfg)
 		if err != nil {
 			return fmt.Errorf("pg pool: %w", err)
 		}
@@ -120,12 +117,12 @@ func main() {
 		// lease, so even an accidental second maintenance replica is safe.
 		if profile.Maintenance {
 			healthSvc := health.NewService(store)
-			healthSvc.SetTuning(mustDuration(cfg.StaleAfter), mustDuration(cfg.ReconcileInterval))
+			healthSvc.SetTuning(platform.ParseDurationOr(cfg.StaleAfter, 0), platform.ParseDurationOr(cfg.ReconcileInterval, 0))
 			group.Go(worker.Task{Name: "health-scheduler", Critical: false, Run: healthSvc.Run})
 
 			retentionSvc := retention.NewService(retention.Multi(store, store),
-				mustDurationOr(cfg.RetentionReceipts, 7*24*time.Hour),
-				mustDurationOr(cfg.RetentionInterval, time.Hour),
+				platform.ParseDurationOr(cfg.RetentionReceipts, 7*24*time.Hour),
+				platform.ParseDurationOr(cfg.RetentionInterval, time.Hour),
 				oekitmetrics.Registry)
 			retentionSvc.SetLeaser(store)
 			retentionSvc.SetOwner(uuid.NewString())
@@ -140,7 +137,7 @@ func main() {
 				ch := clickhouse.New(cfg.ClickhouseURL, cfg.ClickhouseDB, cfg.ClickhouseUser, cfg.ClickhousePassword)
 				archiveSvc := archive.NewService(postgres.NewArchiveStore(pool), ch,
 					uuid.NewString()) // single-writer lease owner
-				archiveSvc.SetTuning(mustDurationOr(cfg.ArchiveInterval, 10*time.Second),
+				archiveSvc.SetTuning(platform.ParseDurationOr(cfg.ArchiveInterval, 10*time.Second),
 					cfg.ArchiveBatch, cfg.ArchiveMaxBatches, cfg.ArchiveMaxAttempts)
 				group.Go(worker.Task{Name: "archive", Critical: false, Run: archiveSvc.Run})
 
@@ -148,17 +145,13 @@ func main() {
 				// only for days with a fully-done queue AND a matching archive
 				// count. No ClickHouse -> no deletion.
 				lifeSvc := lifecycle.NewService(store, ch,
-					mustDurationOr(cfg.TransitionRetention, 30*24*time.Hour))
-				lifeSvc.SetTuning(mustDurationOr(cfg.LifecycleInterval, 24*time.Hour))
+					platform.ParseDurationOr(cfg.TransitionRetention, 30*24*time.Hour))
+				lifeSvc.SetTuning(platform.ParseDurationOr(cfg.LifecycleInterval, 24*time.Hour))
 				group.Go(worker.Task{Name: "lifecycle", Critical: false, Run: lifeSvc.Run})
 			}
 		}
 		platform.RegisterRuntimeCheck("background-tasks", group.ReadinessCheck())
-		platform.RegisterRuntimeCheck("postgres", func(ctx context.Context) error {
-			pingCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-			defer cancel()
-			return pool.Ping(pingCtx)
-		})
+		postgres.RegisterPGCheck(pool)
 
 		runErr := group.Run(ctx)
 		if runErr != nil && ctx.Err() == nil {
@@ -175,21 +168,6 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-}
-
-func mustDuration(s string) time.Duration {
-	d, err := time.ParseDuration(s)
-	if err != nil || d <= 0 {
-		return 0 // service falls back to its defaults
-	}
-	return d
-}
-
-func mustDurationOr(s string, fallback time.Duration) time.Duration {
-	if d := mustDuration(s); d > 0 {
-		return d
-	}
-	return fallback
 }
 
 // channelSenderAdapter bridges infrastructure/channel results onto the

@@ -13,10 +13,37 @@ import (
 )
 
 // Matcher is one label condition (ops: EQ/NEQ/REGEX_IN/REGEX_NOT_IN).
+// policymgmt aliases this type so management CRUD and this evaluator share
+// one definition (the JSON shape mirrors policy.v1.LabelMatcher / the
+// policy_versions.spec + silences.matchers columns).
 type Matcher struct {
 	Name  string `json:"name"`
 	Op    string `json:"operation"`
 	Value string `json:"value"`
+}
+
+// matcherOps is the write-time whitelist for Matcher.Op.
+var matcherOps = map[string]bool{"EQ": true, "NEQ": true, "REGEX_IN": true, "REGEX_NOT_IN": true}
+
+// ValidateMatchers enforces the write-time matcher contract: non-empty set,
+// known op, compilable regex. Callers (policymgmt CRUD) run it before
+// persistence so Matches can rely on `regexp.Compile` and degrade to
+// no-match instead of panicking on a dirty row.
+func ValidateMatchers(ms []Matcher) error {
+	if len(ms) == 0 {
+		return fmt.Errorf("at least one matcher is required")
+	}
+	for _, m := range ms {
+		if m.Name == "" || !matcherOps[m.Op] {
+			return fmt.Errorf("invalid matcher %q (op must be EQ/NEQ/REGEX_IN/REGEX_NOT_IN)", m.Name)
+		}
+		if m.Op == "REGEX_IN" || m.Op == "REGEX_NOT_IN" {
+			if _, err := regexp.Compile(m.Value); err != nil {
+				return fmt.Errorf("matcher %q: bad regex: %w", m.Name, err)
+			}
+		}
+	}
+	return nil
 }
 
 // Matches evaluates one matcher against a label set.
@@ -78,9 +105,16 @@ type Silence struct {
 	Version  int64
 }
 
+// CoversWindow reports whether [startsAt, endsAt) contains t — the shared
+// silence-window predicate (the evaluator and the policymgmt preview must
+// never drift).
+func CoversWindow(startsAt, endsAt, t time.Time) bool {
+	return !t.Before(startsAt) && t.Before(endsAt)
+}
+
 // Active reports whether the silence covers t.
 func (s Silence) Active(t time.Time) bool {
-	return !t.Before(s.StartsAt) && t.Before(s.EndsAt)
+	return CoversWindow(s.StartsAt, s.EndsAt, t)
 }
 
 // Decision is the routing outcome for one state-change notification.

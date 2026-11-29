@@ -11,10 +11,10 @@ package lifecycle
 
 import (
 	"context"
+	"github.com/example/alert-platform/internal/application/metricsutil"
 	"sync"
 	"time"
 
-	oekitmetrics "github.com/oekit/metrics"
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/oekit/logx"
@@ -84,13 +84,7 @@ var registerOnce sync.Once
 
 func registerMetrics() {
 	registerOnce.Do(func() {
-		for _, c := range []prometheus.Collector{deletedTotal, verifiedTotal, unverifiedGauge} {
-			if err := oekitmetrics.Registry.Register(c); err != nil {
-				if _, ok := err.(prometheus.AlreadyRegisteredError); !ok {
-					panic(err)
-				}
-			}
-		}
+		metricsutil.Register(deletedTotal, verifiedTotal, unverifiedGauge)
 	})
 }
 

@@ -96,7 +96,8 @@ func NewUploader(w WAL, cfg UploaderConfig) (*Uploader, error) {
 		return nil, fmt.Errorf("edge uploader: UplinkToken and EdgeID must be configured together")
 	}
 	transport := &http.Transport{MaxIdleConns: 4}
-	tlsCfg := &tls.Config{InsecureSkipVerify: cfg.InsecureSkipVerify} //nolint:gosec
+	// TLS 1.2 floor — the shared baseline every outbound client now sets.
+	tlsCfg := &tls.Config{InsecureSkipVerify: cfg.InsecureSkipVerify, MinVersion: tls.VersionTLS12} //nolint:gosec
 	if cfg.ClientCertFile != "" && cfg.ClientKeyFile != "" {
 		cert, err := tls.LoadX509KeyPair(cfg.ClientCertFile, cfg.ClientKeyFile)
 		if err != nil {

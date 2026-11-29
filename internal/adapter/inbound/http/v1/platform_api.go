@@ -16,6 +16,7 @@ import (
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/app/server"
 
+	"github.com/example/alert-platform/internal/adapter/inbound/http/httputil"
 	"github.com/example/alert-platform/internal/application/authn"
 	"github.com/example/alert-platform/internal/application/ops"
 	"github.com/example/alert-platform/internal/application/query"
@@ -59,7 +60,7 @@ func RegisterPlatformAPI(h *server.Hertz) {
 				c.JSON(http.StatusServiceUnavailable, map[string]string{"message": "source registry not wired"})
 				return
 			}
-			ident, err := SourceRegistry.AuthenticateEdge(ctx, bearerToken(c))
+			ident, err := SourceRegistry.AuthenticateEdge(ctx, httputil.BearerToken(c))
 			if err != nil {
 				c.JSON(http.StatusUnauthorized, map[string]string{"message": "bad edge credential"})
 				return

@@ -14,7 +14,6 @@ import (
 	"github.com/example/alert-platform/internal/application/authn"
 	"github.com/example/alert-platform/internal/application/query"
 	mw "github.com/oekit/middleware"
-	ekiterrors "github.com/oekit/pkg/errors"
 )
 
 // QuerySvc is bound by cmd wiring; nil fails closed (503).
@@ -53,16 +52,14 @@ func alertToProto(a *query.Alert) *v1.AlertInstance {
 // @router /alerts/v1 [GET]
 func ListAlerts(ctx context.Context, c *app.RequestContext) {
 	var req v1.ListAlertsRequest
-	if err := c.BindAndValidate(&req); err != nil {
-		mw.Fail(ctx, c, ekiterrors.NewBadRequestError(err.Error()))
+	if !bindReq(ctx, c, &req) {
 		return
 	}
 	id, ok := requirePerm(ctx, c, authn.PermAlertsRead)
 	if !ok {
 		return
 	}
-	if QuerySvc == nil {
-		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(50304, 503, "query service not wired"))
+	if querySvcOr503(ctx, c) == nil {
 		return
 	}
 	page, err := QuerySvc.List(ctx, query.AlertFilter{
@@ -71,7 +68,7 @@ func ListAlerts(ctx context.Context, c *app.RequestContext) {
 		PageSize: int(req.GetPageSize()), PageToken: req.GetPageToken(),
 	})
 	if err != nil {
-		mw.Fail(ctx, c, ekiterrors.NewBadRequestError(err.Error()))
+		failBadRequest(ctx, c, err)
 		return
 	}
 	out := &v1.ListAlertsResponse{NextPageToken: page.NextPageToken, TotalEstimate: page.TotalEstimate}
@@ -85,27 +82,22 @@ func ListAlerts(ctx context.Context, c *app.RequestContext) {
 // @router /alerts/v1/{instance_id} [GET]
 func GetAlert(ctx context.Context, c *app.RequestContext) {
 	var req v1.GetAlertRequest
-	if err := c.BindAndValidate(&req); err != nil {
-		mw.Fail(ctx, c, ekiterrors.NewBadRequestError(err.Error()))
+	if !bindReq(ctx, c, &req) {
 		return
 	}
 	id, ok := requirePerm(ctx, c, authn.PermAlertsRead)
 	if !ok {
 		return
 	}
-	if QuerySvc == nil {
-		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(50304, 503, "query service not wired"))
+	if querySvcOr503(ctx, c) == nil {
 		return
 	}
 	a, err := QuerySvc.Get(ctx, id.TenantID, c.Param("instance_id"))
-	switch {
-	case err == query.ErrForbidden:
-		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(40301, 403, "cross-tenant access denied"))
+	if failOn(ctx, c, err, query.ErrForbidden, 40301, "cross-tenant access denied") ||
+		failOn(ctx, c, err, query.ErrNotFound, 40402, "alert not found") {
 		return
-	case err == query.ErrNotFound:
-		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(40402, 404, "alert not found"))
-		return
-	case err != nil:
+	}
+	if err != nil {
 		mw.Fail(ctx, c, err)
 		return
 	}
@@ -116,21 +108,19 @@ func GetAlert(ctx context.Context, c *app.RequestContext) {
 // @router /alerts/v1/{instance_id}/transitions [GET]
 func ListTransitions(ctx context.Context, c *app.RequestContext) {
 	var req v1.ListTransitionsRequest
-	if err := c.BindAndValidate(&req); err != nil {
-		mw.Fail(ctx, c, ekiterrors.NewBadRequestError(err.Error()))
+	if !bindReq(ctx, c, &req) {
 		return
 	}
 	id, ok := requirePerm(ctx, c, authn.PermAlertsRead)
 	if !ok {
 		return
 	}
-	if QuerySvc == nil {
-		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(50304, 503, "query service not wired"))
+	if querySvcOr503(ctx, c) == nil {
 		return
 	}
 	page, err := QuerySvc.Timeline(ctx, id.TenantID, c.Param("instance_id"), int(req.GetPageSize()), req.GetPageToken())
 	if err != nil {
-		mw.Fail(ctx, c, ekiterrors.NewBadRequestError(err.Error()))
+		failBadRequest(ctx, c, err)
 		return
 	}
 	out := &v1.ListTransitionsResponse{NextPageToken: page.NextPageToken}

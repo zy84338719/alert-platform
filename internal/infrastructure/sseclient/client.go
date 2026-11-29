@@ -113,11 +113,11 @@ func (c *Client) Run(ctx context.Context, handle Handler) error {
 		if errors.Is(err, context.Canceled) || ctx.Err() != nil {
 			return nil
 		}
-		if isPermanent(handleErr(err)) { // handler asked to stop
-			if unWrap(err) == ErrStop {
+		if isPermanent(err) { // handler asked to stop (wrapped by streamOnce)
+			if unwrap(err) == ErrStop {
 				return nil
 			}
-			return unWrap(err)
+			return unwrap(err)
 		}
 		// A long-lived connection that fails is a new outage, not a retry
 		// storm: reset the backoff before computing the next delay.
@@ -140,12 +140,18 @@ func (c *Client) Run(ctx context.Context, handle Handler) error {
 type handlerError struct{ err error }
 
 func (e *handlerError) Error() string { return "handler: " + e.err.Error() }
-func handleErr(err error) error       { return err }
+
+// isPermanent reports whether err is a handler failure (streamOnce wraps
+// handler returns in handlerError): a handler asking to stop must not be
+// retried like a transport outage.
 func isPermanent(err error) bool {
 	var he *handlerError
 	return errors.As(err, &he)
 }
-func unWrap(err error) error {
+
+// unwrap strips the handler wrapper; the bare ErrStop sentinel drives the
+// clean-termination branch in Run.
+func unwrap(err error) error {
 	var he *handlerError
 	if errors.As(err, &he) {
 		return he.err

@@ -166,8 +166,17 @@ func StartKafka(t *testing.T) []string {
 }
 
 // probeKafka verifies the broker answers protocol requests (not just TCP).
+// A dedicated cancellable transport (same construction as Producer.Ping,
+// AUD-013) keeps every probe a real round trip — the shared DefaultTransport
+// serves later probes from its topology cache and can never fail once warm.
 func probeKafka(ctx context.Context, broker string) error {
-	client := &kafka.Client{Addr: kafka.TCP(broker), Timeout: 10 * time.Second}
-	_, err := client.Metadata(ctx, &kafka.MetadataRequest{})
+	probeCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	client := &kafka.Client{
+		Addr:      kafka.TCP(broker),
+		Timeout:   10 * time.Second,
+		Transport: &kafka.Transport{Context: probeCtx},
+	}
+	_, err := client.Metadata(probeCtx, &kafka.MetadataRequest{})
 	return err
 }

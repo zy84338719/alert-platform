@@ -3,7 +3,7 @@
 package notify
 
 import (
-	oekitmetrics "github.com/oekit/metrics"
+	"github.com/example/alert-platform/internal/application/metricsutil"
 	"github.com/prometheus/client_golang/prometheus"
 	"sync"
 )
@@ -38,13 +38,7 @@ var registerOnce sync.Once
 
 func registerMetrics() {
 	registerOnce.Do(func() {
-		for _, c := range []prometheus.Collector{attempts, pendingGauge, leaseRenewFailures, authorityGeneration, failedDeliveries} {
-			if err := oekitmetrics.Registry.Register(c); err != nil {
-				if _, ok := err.(prometheus.AlreadyRegisteredError); !ok {
-					panic(err)
-				}
-			}
-		}
+		metricsutil.Register(attempts, pendingGauge, leaseRenewFailures, authorityGeneration, failedDeliveries)
 	})
 }
 

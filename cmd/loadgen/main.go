@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"github.com/example/alert-platform/internal/infrastructure/httpx"
 	"math/rand"
 	"net/http"
 	"os"
@@ -51,7 +52,7 @@ func main() {
 		tenants = []string{*tenant}
 		sources = []string{*source}
 	}
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := httpx.NewClient(10 * time.Second)
 
 	var mu sync.Mutex
 	pushLat := []time.Duration{}

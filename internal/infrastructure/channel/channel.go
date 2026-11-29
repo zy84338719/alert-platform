@@ -10,6 +10,7 @@ package channel
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -58,7 +59,8 @@ func NewHTTPSender(allowPrivate bool) *HTTPSender {
 	}
 	dialer := &net.Dialer{Timeout: 5 * time.Second}
 	transport := &http.Transport{
-		DialContext: s.guardedDial(dialer),
+		DialContext:     s.guardedDial(dialer),
+		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}, // shared TLS floor
 	}
 	s.Client = &http.Client{Timeout: 10 * time.Second, Transport: transport}
 	return s

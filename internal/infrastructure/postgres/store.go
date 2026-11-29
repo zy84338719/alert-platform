@@ -140,11 +140,7 @@ func (s *Store) applyEvent(ctx context.Context, ev *eventv1.AlertEvent) (ApplyOu
 				if lerr := tryIdentityLock(ctx, tx, ev.GetTenantId()+"|"+fp); lerr != nil {
 					return ApplyOutcome{}, lerr
 				}
-				if _, uerr := tx.Exec(ctx, `
-					UPDATE alert_instances
-					SET last_observed_at = GREATEST(last_observed_at, $3), updated_at = now()
-					WHERE tenant_id=$1 AND fingerprint=$2 AND monitor_state IN ('pending','firing','stale')`,
-					ev.GetTenantId(), fp, orNow(eventTime(ev.GetReceivedAt()), time.Now)); uerr != nil {
+				if uerr := touchObserved(ctx, tx, ev.GetTenantId(), fp, orNow(eventTime(ev.GetReceivedAt()), time.Now)); uerr != nil {
 					return ApplyOutcome{}, fmt.Errorf("refresh duplicate observation: %w", uerr)
 				}
 			}
@@ -165,10 +161,7 @@ func (s *Store) applyEvent(ctx context.Context, ev *eventv1.AlertEvent) (ApplyOu
 
 	// 2) Occurrence events carry no lifecycle (docs/03 §4): receipt + history.
 	if ev.GetKind() == eventv1.EventKind_EVENT_KIND_OCCURRENCE {
-		if err := tx.Commit(ctx); err != nil {
-			return ApplyOutcome{}, fmt.Errorf("commit: %w", err)
-		}
-		return ApplyOutcome{Reason: "occurrence-recorded"}, nil
+		return commitOutcome(ctx, tx, ApplyOutcome{Reason: "occurrence-recorded"})
 	}
 
 	// 3) Identity: server-computed fingerprint (payload fingerprints are
@@ -194,17 +187,10 @@ func (s *Store) applyEvent(ctx context.Context, ev *eventv1.AlertEvent) (ApplyOu
 	// PROC-006).
 	if ev.GetSignal() == eventv1.EventSignal_EVENT_SIGNAL_NO_DATA ||
 		ev.GetSignal() == eventv1.EventSignal_EVENT_SIGNAL_INFO {
-		if _, err := tx.Exec(ctx, `
-			UPDATE alert_instances
-			SET last_observed_at = GREATEST(last_observed_at, $3), updated_at = now()
-			WHERE tenant_id=$1 AND fingerprint=$2 AND monitor_state IN ('pending','firing','stale')`,
-			ev.GetTenantId(), fingerprint, orNow(eventTime(ev.GetOccurredAt()), time.Now)); err != nil {
+		if err := touchObserved(ctx, tx, ev.GetTenantId(), fingerprint, orNow(eventTime(ev.GetOccurredAt()), time.Now)); err != nil {
 			return ApplyOutcome{}, fmt.Errorf("health observation: %w", err)
 		}
-		if err := tx.Commit(ctx); err != nil {
-			return ApplyOutcome{}, fmt.Errorf("commit: %w", err)
-		}
-		return ApplyOutcome{Reason: "health-observation"}, nil
+		return commitOutcome(ctx, tx, ApplyOutcome{Reason: "health-observation"})
 	}
 
 	signal := domainalert.SignalFiring
@@ -253,10 +239,7 @@ func (s *Store) applyEvent(ctx context.Context, ev *eventv1.AlertEvent) (ApplyOu
 		// absorbed (receipt kept, no transition, no error): late recoveries
 		// for already-closed episodes must not poison the stream.
 		if signal == domainalert.SignalResolved {
-			if err := tx.Commit(ctx); err != nil {
-				return ApplyOutcome{}, fmt.Errorf("commit: %w", err)
-			}
-			return ApplyOutcome{Reason: "resolved-without-active-episode"}, nil
+			return commitOutcome(ctx, tx, ApplyOutcome{Reason: "resolved-without-active-episode"})
 		}
 		// Guard: a FIRING older than the latest closed episode of this
 		// identity is an out-of-order straggler, not a new episode (T-006).
@@ -273,10 +256,7 @@ func (s *Store) applyEvent(ctx context.Context, ev *eventv1.AlertEvent) (ApplyOu
 			return ApplyOutcome{}, fmt.Errorf("lookup closed episodes: %w", err)
 		default:
 			if !occurredAt.IsZero() && occurredAt.Before(lastClose) {
-				if err := tx.Commit(ctx); err != nil {
-					return ApplyOutcome{}, fmt.Errorf("commit: %w", err)
-				}
-				return ApplyOutcome{Reason: "out-of-order-firing-suppressed"}, nil
+				return commitOutcome(ctx, tx, ApplyOutcome{Reason: "out-of-order-firing-suppressed"})
 			}
 		}
 		obs.EpisodeKey = uuid.NewString()
@@ -286,10 +266,7 @@ func (s *Store) applyEvent(ctx context.Context, ev *eventv1.AlertEvent) (ApplyOu
 	if err != nil {
 		if errors.Is(err, domainalert.ErrOutOfOrder) {
 			// Absorb: receipt committed, state untouched (docs/03 §6).
-			if err := tx.Commit(ctx); err != nil {
-				return ApplyOutcome{}, fmt.Errorf("commit: %w", err)
-			}
-			return ApplyOutcome{Reason: "out-of-order-suppressed"}, nil
+			return commitOutcome(ctx, tx, ApplyOutcome{Reason: "out-of-order-suppressed"})
 		}
 		return ApplyOutcome{}, fmt.Errorf("state machine: %w", err)
 	}
@@ -305,10 +282,7 @@ func (s *Store) applyEvent(ctx context.Context, ev *eventv1.AlertEvent) (ApplyOu
 			activeID, activeEpisode, orNow(occurredAt, time.Now), severityOrNull(ev), labelsJSON(ev.GetLabels())); err != nil {
 			return ApplyOutcome{}, fmt.Errorf("update instance: %w", err)
 		}
-		if err := tx.Commit(ctx); err != nil {
-			return ApplyOutcome{}, fmt.Errorf("commit: %w", err)
-		}
-		return ApplyOutcome{Reason: outcome.Reason}, nil
+		return commitOutcome(ctx, tx, ApplyOutcome{Reason: outcome.Reason})
 	}
 
 	// State changed: persist snapshot + transition + domain outbox atomically.
@@ -345,26 +319,11 @@ func (s *Store) applyEvent(ctx context.Context, ev *eventv1.AlertEvent) (ApplyOu
 	}
 	transitionID := uuid.NewString()
 	transitionAt := orNow(occurredAt, time.Now)
-	if _, err := tx.Exec(ctx, `
-		INSERT INTO alert_transitions
-			(transition_id, tenant_id, alert_instance_id, from_state, to_state, event_id, transition_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-		transitionID, ev.GetTenantId(), instanceID, string(snapshot.State), string(outcome.Next.State),
-		ev.GetEventId(), transitionAt); err != nil {
-		return ApplyOutcome{}, fmt.Errorf("insert transition: %w", err)
+	if err := insertTransitionWithArchive(ctx, tx, transitionID, ev.GetTenantId(), instanceID,
+		string(snapshot.State), string(outcome.Next.State), ev.GetEventId(), transitionAt); err != nil {
+		return ApplyOutcome{}, err
 	}
-	// AUD-001: enqueue the archive write in the SAME transaction. Late/replayed
-	// events queue here when they land — no event-time cursor to miss them.
-	if _, err := tx.Exec(ctx, `
-		INSERT INTO transition_archive_queue
-			(transition_id, tenant_id, instance_id, from_state, to_state, event_id, transition_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7)
-		ON CONFLICT (transition_id) DO NOTHING`,
-		transitionID, ev.GetTenantId(), instanceID, string(snapshot.State), string(outcome.Next.State),
-		ev.GetEventId(), transitionAt); err != nil {
-		return ApplyOutcome{}, fmt.Errorf("enqueue transition archive: %w", err)
-	}
-	if err := insertDomainOutbox(ctx, tx, ev, map[string]any{
+	if err := insertDomainOutbox(ctx, tx, ev.GetTenantId(), map[string]any{
 		"transition_id": transitionID,
 		"instance_id":   instanceID,
 		"episode_key":   outcome.Next.EpisodeKey,
@@ -451,9 +410,22 @@ func (s *Store) updateInstance(ctx context.Context, tx pgx.Tx, ev *eventv1.Alert
 	return nil
 }
 
+// writeAuditTx records an operation trail row inside an open tx (handler
+// audits and system-actor events). Wire-facing entries (AuthnStore.WriteAudit)
+// additionally pass details through authn.Sanitize — these call sites only
+// carry server-generated fields (ids, evidence), so they marshal as-is.
+func writeAuditTx(ctx context.Context, tx pgx.Tx, tenantID, actor, operation, objectType, objectID string, details map[string]any) error {
+	raw, _ := json.Marshal(details)
+	_, err := tx.Exec(ctx, `
+		INSERT INTO audit_logs (id, tenant_id, actor_id, operation, object_type, object_id, details)
+		VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb)`,
+		uuid.NewString(), tenantID, actor, operation, objectType, objectID, raw)
+	return err
+}
+
 // insertDomainOutbox records a lifecycle event in the SAME transaction as the
 // state change (PROC-003): the relay publishes only committed rows.
-func insertDomainOutbox(ctx context.Context, tx pgx.Tx, ev *eventv1.AlertEvent, payload map[string]any, eventType, aggregateID string) error {
+func insertDomainOutbox(ctx context.Context, tx pgx.Tx, tenantID string, payload map[string]any, eventType, aggregateID string) error {
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return fmt.Errorf("marshal outbox payload: %w", err)
@@ -461,11 +433,54 @@ func insertDomainOutbox(ctx context.Context, tx pgx.Tx, ev *eventv1.AlertEvent, 
 	_, err = tx.Exec(ctx, `
 		INSERT INTO domain_outbox (id, tenant_id, aggregate_type, aggregate_id, event_type, event_payload)
 		VALUES ($1,$2,'alert_instance',$3,$4,$5)`,
-		uuid.NewString(), ev.GetTenantId(), aggregateID, eventType, raw)
+		uuid.NewString(), tenantID, aggregateID, eventType, raw)
 	if err != nil {
 		return fmt.Errorf("insert domain outbox: %w", err)
 	}
 	return nil
+}
+
+// commitOutcome commits tx and returns out on success — the shared tail of
+// every applyEvent path (each used to re-roll the same three lines).
+func commitOutcome(ctx context.Context, tx pgx.Tx, out ApplyOutcome) (ApplyOutcome, error) {
+	if err := tx.Commit(ctx); err != nil {
+		return ApplyOutcome{}, fmt.Errorf("commit: %w", err)
+	}
+	return out, nil
+}
+
+// insertTransitionWithArchive writes the transition row and its archive-queue
+// entry atomically. AUD-001: late/replayed events queue here when they land —
+// no event-time cursor to miss them. Callers generate transitionID so
+// event_ids may embed it (AUD-005 reconcile ids).
+func insertTransitionWithArchive(ctx context.Context, tx pgx.Tx, transitionID, tenantID, instanceID, from, to, eventID string, at time.Time) error {
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO alert_transitions
+			(transition_id, tenant_id, alert_instance_id, from_state, to_state, event_id, transition_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+		transitionID, tenantID, instanceID, from, to, eventID, at); err != nil {
+		return fmt.Errorf("insert transition: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO transition_archive_queue
+			(transition_id, tenant_id, instance_id, from_state, to_state, event_id, transition_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7)
+		ON CONFLICT (transition_id) DO NOTHING`,
+		transitionID, tenantID, instanceID, from, to, eventID, at); err != nil {
+		return fmt.Errorf("enqueue transition archive: %w", err)
+	}
+	return nil
+}
+
+// touchObserved refreshes instance liveness without a transition (duplicate
+// FIRING observations and health-only signals).
+func touchObserved(ctx context.Context, tx pgx.Tx, tenantID, fingerprint string, observedAt time.Time) error {
+	_, err := tx.Exec(ctx, `
+		UPDATE alert_instances
+		SET last_observed_at = GREATEST(last_observed_at, $3), updated_at = now()
+		WHERE tenant_id=$1 AND fingerprint=$2 AND monitor_state IN ('pending','firing','stale')`,
+		tenantID, fingerprint, observedAt)
+	return err
 }
 
 // insertEventHistory persists one applied observation (P0-05): the event
@@ -556,7 +571,6 @@ func (s *Store) MarkStaleBySources(ctx context.Context, tenantID string, sourceI
 	}
 
 	for _, v := range victims {
-		transitionID := uuid.NewString()
 		// monitor_state flips to stale but last_transition_at KEEPS the last
 		// source-authored anchor: the out-of-order guard must compare incoming
 		// events against source evidence, never against the reconcile clock
@@ -572,34 +586,19 @@ func (s *Store) MarkStaleBySources(ctx context.Context, tenantID string, sourceI
 		// a fixed "reconcile:source-silent" collided with
 		// UNIQUE(alert_instance_id,event_id,to_state) on the second
 		// stale->firing->stale cycle and rolled back the whole batch.
-		reconcileEventID := "reconcile:" + reason + ":" + transitionID
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO alert_transitions
-				(transition_id, tenant_id, alert_instance_id, from_state, to_state, event_id, transition_at)
-			VALUES ($1,$2,$3,$4,'stale',$5,now())`,
-			transitionID, tenantID, v.id, v.from, reconcileEventID); err != nil {
+		transitionID := uuid.NewString()
+		if err := insertTransitionWithArchive(ctx, tx, transitionID, tenantID, v.id, v.from, "stale",
+			"reconcile:"+reason+":"+transitionID, time.Now()); err != nil {
 			return 0, err
 		}
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO transition_archive_queue
-				(transition_id, tenant_id, instance_id, from_state, to_state, event_id, transition_at)
-			VALUES ($1,$2,$3,$4,'stale',$5,now())
-			ON CONFLICT (transition_id) DO NOTHING`,
-			transitionID, tenantID, v.id, v.from, reconcileEventID); err != nil {
-			return 0, err
-		}
-		raw, _ := json.Marshal(map[string]any{
+		if err := insertDomainOutbox(ctx, tx, tenantID, map[string]any{
 			"transition_id": transitionID,
 			"instance_id":   v.id,
 			"episode_key":   v.episode,
 			"from_state":    v.from,
 			"to_state":      "stale",
 			"reason":        reason,
-		})
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO domain_outbox (id, tenant_id, aggregate_type, aggregate_id, event_type, event_payload)
-			VALUES ($1,$2,'alert_instance',$3,'alert.state_changed.v1',$4)`,
-			uuid.NewString(), tenantID, v.id, raw); err != nil {
+		}, "alert.state_changed.v1", v.id); err != nil {
 			return 0, err
 		}
 	}
@@ -777,6 +776,14 @@ func orNow(t time.Time, now func() time.Time) time.Time {
 	return t
 }
 
+// nullTime maps the zero time onto SQL NULL (nullable timestamp columns).
+func nullTime(t time.Time) any {
+	if t.IsZero() {
+		return nil
+	}
+	return t
+}
+
 // eventTime converts a canonical-event protobuf timestamp to time.Time and
 // maps nil/epoch-zero to the zero Time. This matters: (*Timestamp)(nil).AsTime()
 // returns 1970-01-01, which is NOT time.Time.IsZero() — the old code then
@@ -893,13 +900,11 @@ func (s *Store) enqueueNotifications(ctx context.Context, tx pgx.Tx, ev *eventv1
 	dec := routing.EvaluateForStateChange(routes, silences, labels, notificationType, time.Now())
 	if len(dec.Receivers) == 0 {
 		// Fallback: the tenant's default channel (no policy version).
-		var channelID string
-		if err := tx.QueryRow(ctx, `
-			SELECT id::text FROM notification_channels
-			WHERE tenant_id=$1 AND enabled AND is_default LIMIT 1`, ev.GetTenantId()).Scan(&channelID); err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return nil // unrouted: no channel, no notification
-			}
+		channelID, err := defaultChannelID(ctx, tx, ev.GetTenantId())
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil // unrouted: no channel, no notification
+		}
+		if err != nil {
 			return fmt.Errorf("default channel: %w", err)
 		}
 		dec.Receivers = []routing.Receiver{{ChannelID: channelID, ReceiverID: "default", SendResolved: true}}
@@ -923,18 +928,52 @@ func (s *Store) enqueueNotifications(ctx context.Context, tx pgx.Tx, ev *eventv1
 			"labels":            labels,
 			"policy_version":    dec.PolicyVersion,
 		})
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO notification_outbox
-				(id, tenant_id, subject_type, alert_instance_id, idempotency_key,
-				 channel_id, receiver_id, policy_version, payload, status, authority_generation, created_mode)
-			VALUES ($1,$2,'alert_instance',$3,$4,$5,$6,$7,$8,$9,
-			        COALESCE((SELECT generation FROM notification_authority WHERE id=1), 0),
-			        COALESCE((SELECT mode FROM notification_authority WHERE id=1), ''))
-			ON CONFLICT (tenant_id, idempotency_key) DO NOTHING`,
-			uuid.NewString(), ev.GetTenantId(), instanceID, key,
-			rcv.ChannelID, rcv.ReceiverID, dec.PolicyVersion, payload, status); err != nil {
-			return fmt.Errorf("insert notification task: %w", err)
+		if err := insertNotificationTask(ctx, tx, "alert_instance", instanceID,
+			ev.GetTenantId(), key, rcv.ChannelID, rcv.ReceiverID, dec.PolicyVersion, payload, status); err != nil {
+			return err
 		}
+	}
+	return nil
+}
+
+// rowQuerier is the read-only pool/tx surface (pgxpool.Pool and pgx.Tx both
+// satisfy it).
+type rowQuerier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+// defaultChannelID resolves the tenant's default enabled channel; no channel
+// surfaces as pgx.ErrNoRows.
+func defaultChannelID(ctx context.Context, q rowQuerier, tenantID string) (string, error) {
+	var channelID string
+	err := q.QueryRow(ctx, `
+		SELECT id::text FROM notification_channels
+		WHERE tenant_id=$1 AND enabled AND is_default LIMIT 1`, tenantID).Scan(&channelID)
+	return channelID, err
+}
+
+// insertNotificationTask enqueues one delivery task. The ownership ledger
+// (generation/mode) is stamped server-side from notification_authority, and
+// receipt absorption relies on UNIQUE(tenant_id, idempotency_key) + ON
+// CONFLICT DO NOTHING. subjectType selects the FK column per
+// notify_subject_presence_ck ('alert_instance' | 'incident').
+func insertNotificationTask(ctx context.Context, tx pgx.Tx, subjectType, subjectID, tenantID, idempotencyKey, channelID, receiverID string, policyVersion int64, payload []byte, status string) error {
+	subjectCol := "alert_instance_id"
+	if subjectType == "incident" {
+		subjectCol = "incident_id"
+	}
+	// subjectCol is a compile-time constant column name — never user input.
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO notification_outbox
+			(id, tenant_id, subject_type, `+subjectCol+`, idempotency_key,
+			 channel_id, receiver_id, policy_version, payload, status, authority_generation, created_mode)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,
+		        COALESCE((SELECT generation FROM notification_authority WHERE id=1), 0),
+		        COALESCE((SELECT mode FROM notification_authority WHERE id=1), ''))
+		ON CONFLICT (tenant_id, idempotency_key) DO NOTHING`,
+		uuid.NewString(), tenantID, subjectType, subjectID, idempotencyKey,
+		channelID, receiverID, policyVersion, payload, status); err != nil {
+		return fmt.Errorf("insert notification task: %w", err)
 	}
 	return nil
 }
@@ -1464,11 +1503,8 @@ func (s *Store) AutoLink(ctx context.Context, tenantID, incidentID, instanceID s
 		tenantID, incidentID, instanceID); err != nil {
 		return err
 	}
-	raw, _ := json.Marshal(map[string]any{"evidence": evidence, "instance_id": instanceID})
-	if _, err := tx.Exec(ctx, `
-		INSERT INTO audit_logs (id, tenant_id, actor_id, operation, object_type, object_id, details)
-		VALUES ($1,$2,'system','incident.auto_correlate','incident',$3,$4::jsonb)`,
-		uuid.NewString(), tenantID, incidentID, raw); err != nil {
+	if err := writeAuditTx(ctx, tx, tenantID, "system", "incident.auto_correlate", "incident", incidentID,
+		map[string]any{"evidence": evidence, "instance_id": instanceID}); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -1476,11 +1512,19 @@ func (s *Store) AutoLink(ctx context.Context, tenantID, incidentID, instanceID s
 
 // --- INC-005 escalation ---
 
-// acquireComponentLease renews (or takes over) a named single-writer lease.
-// False means another live owner holds it.
-func (s *Store) acquireComponentLease(ctx context.Context, name, owner string, ttl time.Duration) (bool, error) {
+// leaseQuerier is the pool/tx surface the lease helpers need (pgxpool.Pool
+// and pgx.Tx both satisfy it).
+type leaseQuerier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}
+
+// acquireLeaseRow renews (or takes over) a named single-writer lease.
+// False means another live owner holds it. One definition — Store and
+// ArchiveStore used to carry verbatim copies of this SQL.
+func acquireLeaseRow(ctx context.Context, q leaseQuerier, name, owner string, ttl time.Duration) (bool, error) {
 	var got string
-	err := s.pool.QueryRow(ctx, `
+	err := q.QueryRow(ctx, `
 		INSERT INTO component_leases (name, owner, expires_at)
 		VALUES ($1, $2, now() + $3::bigint * interval '1 second')
 		ON CONFLICT (name) DO UPDATE
@@ -1496,10 +1540,20 @@ func (s *Store) acquireComponentLease(ctx context.Context, name, owner string, t
 	return got == owner, nil
 }
 
-func (s *Store) releaseComponentLease(ctx context.Context, name, owner string) error {
-	_, err := s.pool.Exec(ctx,
+func releaseLeaseRow(ctx context.Context, q leaseQuerier, name, owner string) error {
+	_, err := q.Exec(ctx,
 		`DELETE FROM component_leases WHERE name=$1 AND owner=$2::uuid`, name, owner)
 	return err
+}
+
+// acquireComponentLease renews (or takes over) a named single-writer lease
+// for this store's pool.
+func (s *Store) acquireComponentLease(ctx context.Context, name, owner string, ttl time.Duration) (bool, error) {
+	return acquireLeaseRow(ctx, s.pool, name, owner, ttl)
+}
+
+func (s *Store) releaseComponentLease(ctx context.Context, name, owner string) error {
+	return releaseLeaseRow(ctx, s.pool, name, owner)
 }
 
 // AcquireNamedLease is the generic component_leases entry point (AUD-008 /
@@ -1564,15 +1618,6 @@ func (s *Store) EscalatableIncidents(ctx context.Context, every time.Duration) (
 	return out, rows.Err()
 }
 
-// EscalationCandidate is one incident due for the next stage.
-type EscalationCandidate struct {
-	IncidentID   string
-	TenantID     string
-	CreatedAt    time.Time
-	CurrentStage int
-	InstanceID   string // anchor alert for routing/labels
-}
-
 // RecordEscalation writes the stage row and enqueues the escalation
 // notification (subject=incident, escalation_stage in the idempotency key).
 func (s *Store) RecordEscalation(ctx context.Context, cand escalation.EscalationCandidate, policyVersion int64) error {
@@ -1598,13 +1643,11 @@ func (s *Store) RecordEscalation(ctx context.Context, cand escalation.Escalation
 		return tx.Commit(ctx)
 	}
 	// Notification: same transaction (docs/04 §2), incident-subject keyspace.
-	var channelID string
-	if err := tx.QueryRow(ctx, `
-		SELECT id::text FROM notification_channels
-		WHERE tenant_id=$1 AND enabled AND is_default LIMIT 1`, cand.TenantID).Scan(&channelID); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return tx.Commit(ctx) // no channel: escalation recorded, no page
-		}
+	channelID, err := defaultChannelID(ctx, tx, cand.TenantID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return tx.Commit(ctx) // no channel: escalation recorded, no page
+	}
+	if err != nil {
 		return err
 	}
 	key := routing.IdempotencyKey("incident", cand.IncidentID, "escalation", channelID, "oncall", stage, cand.IncidentID)
@@ -1614,16 +1657,8 @@ func (s *Store) RecordEscalation(ctx context.Context, cand escalation.Escalation
 		"message": msg, "notification_type": "escalation", "stage": stage,
 		"incident_id": cand.IncidentID, "policy_version": policyVersion,
 	})
-	if _, err := tx.Exec(ctx, `
-		INSERT INTO notification_outbox
-			(id, tenant_id, subject_type, incident_id, idempotency_key, channel_id,
-			 receiver_id, policy_version, payload, status, authority_generation, created_mode)
-		VALUES ($1,$2,'incident',$3,$4,$5,'oncall',$6,$7,'pending',
-		        COALESCE((SELECT generation FROM notification_authority WHERE id=1), 0),
-			        COALESCE((SELECT mode FROM notification_authority WHERE id=1), ''))
-		ON CONFLICT (tenant_id, idempotency_key) DO NOTHING`,
-		uuid.NewString(), cand.TenantID, cand.IncidentID, key, channelID,
-		policyVersion, payload); err != nil {
+	if err := insertNotificationTask(ctx, tx, "incident", cand.IncidentID,
+		cand.TenantID, key, channelID, "oncall", policyVersion, payload, "pending"); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -1764,10 +1799,10 @@ func (s *Store) RecordShadowDelivery(ctx context.Context, taskID string) (bool, 
 	if err := tx.QueryRow(ctx, `SELECT tenant_id::text FROM notification_outbox WHERE id=$1`, taskID).Scan(&tenant); err != nil {
 		return false, err
 	}
-	raw, _ := json.Marshal(map[string]any{"shadow_task": taskID})
 	// AUD-012: INSERT ... ON CONFLICT DO NOTHING on the partial unique index
 	// uq_audit_shadow_task (0015) — two shadow replicas racing the same task
 	// can no longer double-write the trail.
+	raw, _ := json.Marshal(map[string]any{"shadow_task": taskID})
 	tag, err := tx.Exec(ctx, `
 		INSERT INTO audit_logs (id, tenant_id, actor_id, operation, object_type, object_id, details)
 		VALUES ($1,$2,'system','notify.shadow_would_send','notification',$3,$4::jsonb)

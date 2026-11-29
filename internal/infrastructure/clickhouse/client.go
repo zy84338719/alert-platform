@@ -17,6 +17,8 @@ import (
 
 	"github.com/example/alert-platform/internal/application/archive"
 	"github.com/example/alert-platform/internal/application/history"
+	"github.com/example/alert-platform/internal/domain/apperr"
+	"github.com/example/alert-platform/internal/infrastructure/httpx"
 )
 
 // Client talks to the ClickHouse HTTP interface.
@@ -33,7 +35,7 @@ func New(base, database, user, password string) *Client {
 	return &Client{
 		base: strings.TrimRight(base, "/"), database: database,
 		user: user, password: password,
-		hc: &http.Client{Timeout: 15 * time.Second},
+		hc: httpx.NewClient(15 * time.Second),
 	}
 }
 
@@ -184,17 +186,14 @@ func (c *Client) postBodyWithQuery(ctx context.Context, query string, params map
 }
 
 // PermanentError marks a CH rejection that retrying cannot fix (4xx / data
-// errors). Callers dead-letter such rows instead of retrying forever.
-type PermanentError struct{ Err error }
-
-func (e *PermanentError) Error() string { return "clickhouse permanent: " + e.Err.Error() }
-func (e *PermanentError) Unwrap() error { return e.Err }
+// errors). Callers dead-letter such rows instead of retrying forever. The
+// shared domain/apperr type lets the archive dead-letterer recognize it via
+// errors.As (its old duck-typing probe matched nothing and permanent
+// rejections were retried forever).
+type PermanentError = apperr.PermanentError
 
 // IsPermanent reports whether err (or its chain) is a PermanentError.
-func IsPermanent(err error) bool {
-	var pe *PermanentError
-	return errors.As(err, &pe)
-}
+func IsPermanent(err error) bool { return apperr.IsPermanent(err) }
 
 // looksLikeCHException detects an exception payload in a 200 response body.
 // ClickHouse exceptions start with "Code: <n>. DB::Exception:".
@@ -208,11 +207,7 @@ func looksLikeCHException(body []byte) bool {
 }
 
 func snippet(b []byte) string {
-	s := strings.TrimSpace(string(b))
-	if len(s) > 300 {
-		s = s[:300]
-	}
-	return s
+	return httpx.Snippet(b, 300)
 }
 
 // chCount decodes ClickHouse JSON counts that may be quoted (the HTTP JSON

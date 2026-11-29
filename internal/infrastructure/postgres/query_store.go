@@ -64,6 +64,21 @@ func offsetToken(tok string) int {
 	return n
 }
 
+// pageLimitClause builds the "LIMIT $n OFFSET $n+1" suffix for the
+// (pageSize, offset) args appended last.
+func pageLimitClause(argsLen int) string {
+	return " LIMIT $" + strconv.Itoa(argsLen-1) + " OFFSET $" + strconv.Itoa(argsLen)
+}
+
+// nextOffsetToken returns the next page token when more rows remain under a
+// known total; empty string ends the paging.
+func nextOffsetToken(offset, n, total int) string {
+	if offset+n < total {
+		return strconv.Itoa(offset + n)
+	}
+	return ""
+}
+
 // ListAlerts: tenant + optional filters, ordered most recently updated first.
 func (s *QueryStore) ListAlerts(ctx context.Context, f query.AlertFilter) (query.Page[query.Alert], error) {
 	where := "tenant_id=$1"
@@ -99,8 +114,7 @@ func (s *QueryStore) ListAlerts(ctx context.Context, f query.AlertFilter) (query
 	rows, err := s.pool.Query(ctx, `
 		SELECT `+alertCols+` FROM alert_instances
 		WHERE `+where+`
-		ORDER BY updated_at DESC, id
-		LIMIT $`+strconv.Itoa(len(args)-1)+` OFFSET $`+strconv.Itoa(len(args)),
+		ORDER BY updated_at DESC, id`+pageLimitClause(len(args)),
 		args...)
 	if err != nil {
 		return query.Page[query.Alert]{}, err
@@ -117,9 +131,7 @@ func (s *QueryStore) ListAlerts(ctx context.Context, f query.AlertFilter) (query
 	if err := rows.Err(); err != nil {
 		return query.Page[query.Alert]{}, err
 	}
-	if offset+len(page.Items) < int(total) {
-		page.NextPageToken = strconv.Itoa(offset + len(page.Items))
-	}
+	page.NextPageToken = nextOffsetToken(offset, len(page.Items), int(total))
 	return page, nil
 }
 
@@ -169,9 +181,7 @@ func (s *QueryStore) ListTransitions(ctx context.Context, tenantID, instanceID s
 	if err := rows.Err(); err != nil {
 		return query.Page[query.Transition]{}, err
 	}
-	if offset+len(page.Items) < int(total) {
-		page.NextPageToken = strconv.Itoa(offset + len(page.Items))
-	}
+	page.NextPageToken = nextOffsetToken(offset, len(page.Items), int(total))
 	return page, nil
 }
 
@@ -227,11 +237,4 @@ func (s *QueryStore) ListEvents(ctx context.Context, f query.EventFilter) ([]que
 		out = append(out, e)
 	}
 	return out, rows.Err()
-}
-
-func nullTime(t time.Time) any {
-	if t.IsZero() {
-		return nil
-	}
-	return t
 }

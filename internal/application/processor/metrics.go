@@ -3,10 +3,10 @@
 package processor
 
 import (
+	"github.com/example/alert-platform/internal/application/metricsutil"
 	"sync"
 	"time"
 
-	oekitmetrics "github.com/oekit/metrics"
 	"github.com/prometheus/client_golang/prometheus"
 )
 
@@ -30,13 +30,7 @@ var registerOnce sync.Once
 
 func registerMetrics() {
 	registerOnce.Do(func() {
-		for _, c := range []prometheus.Collector{eventsTotal, durationSeconds} {
-			if err := oekitmetrics.Registry.Register(c); err != nil {
-				if _, ok := err.(prometheus.AlreadyRegisteredError); !ok {
-					panic(err)
-				}
-			}
-		}
+		metricsutil.Register(eventsTotal, durationSeconds)
 	})
 }
 

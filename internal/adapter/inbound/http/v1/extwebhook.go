@@ -21,6 +21,7 @@ import (
 	mw "github.com/oekit/middleware"
 
 	eventv1 "github.com/example/alert-platform/gen/go/alert/event/v1"
+	"github.com/example/alert-platform/internal/adapter/inbound/http/httputil"
 	"github.com/example/alert-platform/internal/adapter/translate"
 	"github.com/example/alert-platform/internal/application/sourcereg"
 	ekiterrors "github.com/oekit/pkg/errors"
@@ -43,15 +44,6 @@ func RegisterExternalWebhooks(h *server.Hertz) {
 	h.POST("/ingest/external/alertmanager/v1/events", alertManagerWebhook)
 }
 
-// bearerToken extracts the Authorization: Bearer value.
-func bearerToken(c *app.RequestContext) string {
-	auth := string(c.GetHeader("Authorization"))
-	if v, ok := strings.CutPrefix(auth, "Bearer "); ok {
-		return strings.TrimSpace(v)
-	}
-	return ""
-}
-
 // authenticate resolves the credential and enforces the endpoint's source
 // type. Every failure closes the request — no anonymous vendor pushes.
 func authenticate(ctx context.Context, c *app.RequestContext, want eventv1.SourceType) *sourcereg.Source {
@@ -59,7 +51,7 @@ func authenticate(ctx context.Context, c *app.RequestContext, want eventv1.Sourc
 		failVendor(ctx, c, ekiterrors.NewBizErrorWithStatus(50301, 503, "source registry not wired"))
 		return nil
 	}
-	src, err := SourceRegistry.Authenticate(ctx, bearerToken(c))
+	src, err := SourceRegistry.Authenticate(ctx, httputil.BearerToken(c))
 	if err != nil {
 		switch err {
 		case sourcereg.ErrUnauthenticated:
@@ -112,40 +104,35 @@ func failVendor(ctx context.Context, c *app.RequestContext, err error) {
 	mw.Fail(ctx, c, err)
 }
 
+// vendorWebhook is the shared vendor-ingest pipeline (the two handlers used
+// to be copy-paste twins differing in one word — the edgegw gateway already
+// modelled this factory shape).
+func vendorWebhook(want eventv1.SourceType, conv func(tenant, source, cluster string, body []byte, now time.Time) ([]*eventv1.AlertEvent, error)) app.HandlerFunc {
+	return func(ctx context.Context, c *app.RequestContext) {
+		src := authenticate(ctx, c, want)
+		if src == nil {
+			return
+		}
+		body, _ := c.Body()
+		if len(body) > maxVendorBody {
+			failVendor(ctx, c, ekiterrors.NewBadRequestError("body too large"))
+			return
+		}
+		events, err := conv(src.TenantID, src.SourceID, src.ClusterID, body, time.Now())
+		if err != nil {
+			failVendor(ctx, c, ekiterrors.NewBadRequestError(err.Error()))
+			return
+		}
+		pushTranslated(ctx, c, events, src.SourceID, body)
+	}
+}
+
 // deepFlowWebhook handles POST /ingest/external/deepflow/v7_2/events.
 func deepFlowWebhook(ctx context.Context, c *app.RequestContext) {
-	src := authenticate(ctx, c, eventv1.SourceType_SOURCE_TYPE_DEEPFLOW)
-	if src == nil {
-		return
-	}
-	body, _ := c.Body()
-	if len(body) > maxVendorBody {
-		failVendor(ctx, c, ekiterrors.NewBadRequestError("body too large"))
-		return
-	}
-	events, err := translate.DeepFlowBatch(src.TenantID, src.SourceID, src.ClusterID, body, time.Now())
-	if err != nil {
-		failVendor(ctx, c, ekiterrors.NewBadRequestError(err.Error()))
-		return
-	}
-	pushTranslated(ctx, c, events, src.SourceID, body)
+	vendorWebhook(eventv1.SourceType_SOURCE_TYPE_DEEPFLOW, translate.DeepFlowBatch)(ctx, c)
 }
 
 // alertManagerWebhook handles POST /ingest/external/alertmanager/v1/events.
 func alertManagerWebhook(ctx context.Context, c *app.RequestContext) {
-	src := authenticate(ctx, c, eventv1.SourceType_SOURCE_TYPE_ALERTMANAGER)
-	if src == nil {
-		return
-	}
-	body, _ := c.Body()
-	if len(body) > maxVendorBody {
-		failVendor(ctx, c, ekiterrors.NewBadRequestError("body too large"))
-		return
-	}
-	events, err := translate.AlertManagerBatch(src.TenantID, src.SourceID, src.ClusterID, body, time.Now())
-	if err != nil {
-		failVendor(ctx, c, ekiterrors.NewBadRequestError(err.Error()))
-		return
-	}
-	pushTranslated(ctx, c, events, src.SourceID, body)
+	vendorWebhook(eventv1.SourceType_SOURCE_TYPE_ALERTMANAGER, translate.AlertManagerBatch)(ctx, c)
 }

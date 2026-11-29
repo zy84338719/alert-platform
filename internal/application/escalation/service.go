@@ -9,6 +9,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/example/alert-platform/internal/application/worker"
 	"github.com/oekit/logx"
 )
 
@@ -72,29 +73,16 @@ func (s *Service) SetTuning(every, interval time.Duration) {
 // Run ticks until ctx is done.
 func (s *Service) Run(ctx context.Context) error {
 	logx.CtxInfo(ctx, "escalation scheduler started", "every", s.every.String())
-	ticker := time.NewTicker(s.interval)
-	defer ticker.Stop()
+	loop := worker.LeasedLoop{
+		Interval: s.interval, Name: "escalation",
+		Task: func(ctx context.Context) { s.RunOnce(ctx) },
+	}
 	if s.owner != "" {
-		defer func() { _ = s.store.ReleaseLease(context.Background(), s.owner) }()
+		loop.Owner = s.owner
+		loop.Acquire = s.store.AcquireLease
+		loop.Release = s.store.ReleaseLease
 	}
-	for {
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-ticker.C:
-			if s.owner != "" {
-				ok, err := s.store.AcquireLease(ctx, s.owner, s.interval*3)
-				if err != nil {
-					logx.CtxError(ctx, "escalation lease failed", logx.ErrKey, err)
-					continue
-				}
-				if !ok {
-					continue // another replica owns this tick
-				}
-			}
-			s.RunOnce(ctx)
-		}
-	}
+	return loop.Run(ctx)
 }
 
 // RunOnce performs one pass (tests/ops).

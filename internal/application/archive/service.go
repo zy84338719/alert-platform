@@ -19,9 +19,11 @@ import (
 	"sync"
 	"time"
 
-	oekitmetrics "github.com/oekit/metrics"
 	"github.com/prometheus/client_golang/prometheus"
 
+	"github.com/example/alert-platform/internal/application/metricsutil"
+	"github.com/example/alert-platform/internal/application/worker"
+	"github.com/example/alert-platform/internal/domain/apperr"
 	"github.com/oekit/logx"
 )
 
@@ -91,13 +93,7 @@ var registerOnce sync.Once
 
 func registerMetrics() {
 	registerOnce.Do(func() {
-		for _, c := range []prometheus.Collector{writtenTotal, errorTotal, failedTotal, lagSeconds, queuePending} {
-			if err := oekitmetrics.Registry.Register(c); err != nil {
-				if _, ok := err.(prometheus.AlreadyRegisteredError); !ok {
-					panic(err)
-				}
-			}
-		}
+		metricsutil.Register(writtenTotal, errorTotal, failedTotal, lagSeconds, queuePending)
 	})
 }
 
@@ -144,31 +140,22 @@ func (s *Service) SetTuning(interval time.Duration, batch, maxBatches, maxAttemp
 // Run archives until ctx is done; failures are logged and retried next tick
 // (auxiliary task — never takes the worker down).
 func (s *Service) Run(ctx context.Context) error {
-	ticker := time.NewTicker(s.interval)
-	defer ticker.Stop()
-	defer func() { _ = s.store.ReleaseLease(context.Background(), s.owner) }()
 	logx.CtxInfo(ctx, "transition archiver started", "interval", s.interval.String())
-	for {
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-ticker.C:
-			ok, err := s.store.AcquireLease(ctx, s.owner, s.lease)
-			if err != nil {
-				errorTotal.Inc()
-				logx.CtxError(ctx, "archive lease failed", logx.ErrKey, err)
-				continue
-			}
-			if !ok {
-				continue // another live replica is the single writer
-			}
+	return worker.LeasedLoop{
+		Interval: s.interval, TTL: s.lease, Name: "archive", Owner: s.owner,
+		Acquire: s.store.AcquireLease, Release: s.store.ReleaseLease,
+		LeaseErr: func(ctx context.Context, err error) {
+			errorTotal.Inc()
+			logx.CtxError(ctx, "archive lease failed", logx.ErrKey, err)
+		},
+		Task: func(ctx context.Context) {
 			if _, err := s.RunOnce(ctx); err != nil {
 				errorTotal.Inc()
 				logx.CtxError(ctx, "archive batch failed; rows will retry", logx.ErrKey, err)
 			}
 			s.reportQueue(ctx)
-		}
-	}
+		},
+	}.Run(ctx)
 }
 
 // RunOnce archives up to maxBatches batches; returns rows archived.
@@ -222,20 +209,13 @@ func (s *Service) RunOnce(ctx context.Context) (int, error) {
 	return total, nil
 }
 
-// isPermanent matches any error exposing IsPermanent() bool (the ClickHouse
-// client's PermanentError) without importing the infrastructure type here.
+// isPermanent recognizes the shared domain/apperr.PermanentError chain (the
+// ClickHouse writer's rejection type). The previous duck-typing probe looked
+// for an IsPermanent() bool METHOD that no real error type implemented — only
+// a test fake did — so permanent CH rejections were silently retried forever
+// instead of dead-lettering.
 func isPermanent(err error) bool {
-	for e := err; e != nil; {
-		if p, ok := e.(interface{ IsPermanent() bool }); ok {
-			return p.IsPermanent()
-		}
-		u, ok := e.(interface{ Unwrap() error })
-		if !ok {
-			return false
-		}
-		e = u.Unwrap()
-	}
-	return false
+	return apperr.IsPermanent(err)
 }
 
 func (s *Service) reportQueue(ctx context.Context) {

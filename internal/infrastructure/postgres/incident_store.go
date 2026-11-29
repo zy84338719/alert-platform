@@ -2,12 +2,10 @@ package postgres
 
 import (
 	"context"
-	"time"
-	"encoding/json"
 	"errors"
 	"strconv"
+	"time"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -51,16 +49,11 @@ func (s *IncidentStore) List(ctx context.Context, tenantID, status string, pageS
 		args = append(args, status)
 		where += " AND i.status=$" + strconv.Itoa(len(args))
 	}
-	offset := 0
-	if pageToken != "" {
-		if n, err := strconv.Atoi(pageToken); err == nil && n > 0 {
-			offset = n
-		}
-	}
+	offset := offsetToken(pageToken)
 	args = append(args, pageSize, offset)
 	rows, err := s.pool.Query(ctx, `
 		SELECT `+incidentCols+` FROM incidents i WHERE `+where+`
-		ORDER BY i.created_at DESC LIMIT $`+strconv.Itoa(len(args)-1)+` OFFSET $`+strconv.Itoa(len(args)), args...)
+		ORDER BY i.created_at DESC`+pageLimitClause(len(args)), args...)
 	if err != nil {
 		return nil, "", err
 	}
@@ -145,11 +138,8 @@ func (s *IncidentStore) Acknowledge(ctx context.Context, tenantID, incidentID, a
 	if tag.RowsAffected() == 0 {
 		return nil, incident.ErrVersionConflict
 	}
-	raw, _ := json.Marshal(map[string]any{"idempotency_key": idempotencyKey})
-	if _, err := tx.Exec(ctx, `
-		INSERT INTO audit_logs (id, tenant_id, actor_id, operation, object_type, object_id, details)
-		VALUES ($1,$2,$3,'incident.ack','incident',$4,$5::jsonb)`,
-		uuid.NewString(), tenantID, actor, incidentID, raw); err != nil {
+	if err := writeAuditTx(ctx, tx, tenantID, actor, "incident.ack", "incident", incidentID,
+		map[string]any{"idempotency_key": idempotencyKey}); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -193,11 +183,8 @@ func (s *IncidentStore) LinkAlert(ctx context.Context, tenantID, incidentID, ins
 			WHERE tenant_id=$1 AND id=$2`, tenantID, incidentID); err != nil {
 			return 0, err
 		}
-		raw, _ := json.Marshal(map[string]any{"instance_id": instanceID})
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO audit_logs (id, tenant_id, actor_id, operation, object_type, object_id, details)
-			VALUES ($1,$2,$3,'incident.link_alert','incident',$4,$5::jsonb)`,
-			uuid.NewString(), tenantID, actor, incidentID, raw); err != nil {
+		if err := writeAuditTx(ctx, tx, tenantID, actor, "incident.link_alert", "incident", incidentID,
+			map[string]any{"instance_id": instanceID}); err != nil {
 			return 0, err
 		}
 		version++
@@ -231,11 +218,8 @@ func (s *IncidentStore) UnlinkAlert(ctx context.Context, tenantID, incidentID, i
 		WHERE tenant_id=$1 AND id=$2`, tenantID, incidentID); err != nil {
 		return err
 	}
-	raw, _ := json.Marshal(map[string]any{"instance_id": instanceID})
-	if _, err := tx.Exec(ctx, `
-		INSERT INTO audit_logs (id, tenant_id, actor_id, operation, object_type, object_id, details)
-		VALUES ($1,$2,$3,'incident.unlink_alert','incident',$4,$5::jsonb)`,
-		uuid.NewString(), tenantID, actor, incidentID, raw); err != nil {
+	if err := writeAuditTx(ctx, tx, tenantID, actor, "incident.unlink_alert", "incident", incidentID,
+		map[string]any{"instance_id": instanceID}); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

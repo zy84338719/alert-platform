@@ -41,7 +41,7 @@ func (s *LeaseStore) Claim(ctx context.Context, shard, owner string, ttl time.Du
 	case errors.Is(err, pgx.ErrNoRows):
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO edge_leases (shard_key, owner, cursor, expires_at, generations)
-			VALUES ($1, $2, $3, now()+$4::interval, 1)`, shard, owner, cursor, seconds(ttl)); err != nil {
+			VALUES ($1, $2, $3, now()+$4::interval, 1)`, shard, owner, cursor, secondsOf(ttl)); err != nil {
 			return 0, err
 		}
 		if err := tx.Commit(ctx); err != nil {
@@ -64,41 +64,11 @@ func (s *LeaseStore) Claim(ctx context.Context, shard, owner string, ttl time.Du
 	if _, err := tx.Exec(ctx, `
 		UPDATE edge_leases
 		SET owner=$2, cursor=$3, acquired_at=now(), expires_at=now()+$4::interval, generations=$5
-		WHERE shard_key=$1`, shard, owner, cursor, seconds(ttl), nextGen); err != nil {
+		WHERE shard_key=$1`, shard, owner, cursor, secondsOf(ttl), nextGen); err != nil {
 		return 0, err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return 0, err
 	}
 	return nextGen, nil
-}
-
-func seconds(d time.Duration) string {
-	sec := int64(d.Seconds())
-	if sec < 1 {
-		sec = 1
-	}
-	return formatInt(sec)
-}
-
-func formatInt(n int64) string {
-	if n == 0 {
-		return "0"
-	}
-	var buf [20]byte
-	i := len(buf)
-	neg := n < 0
-	if neg {
-		n = -n
-	}
-	for n > 0 {
-		i--
-		buf[i] = byte('0' + n%10)
-		n /= 10
-	}
-	if neg {
-		i--
-		buf[i] = '-'
-	}
-	return string(buf[i:])
 }

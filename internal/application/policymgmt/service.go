@@ -10,9 +10,10 @@ import (
 	"fmt"
 	"net"
 	"net/url"
-	"regexp"
 	"strings"
 	"time"
+
+	"github.com/example/alert-platform/internal/application/routing"
 )
 
 // Errors surfaced as HTTP codes.
@@ -21,19 +22,14 @@ var (
 	ErrVersionConflict = errors.New("expected_version conflict")
 )
 
-// Matcher mirrors policy.v1.LabelMatcher (validated ops only).
-type Matcher struct {
-	Name  string `json:"name"`
-	Op    string `json:"operation"`
-	Value string `json:"value"`
-}
+// Matcher mirrors policy.v1.LabelMatcher (validated ops only). It aliases
+// routing.Matcher so the write path (this package) and the evaluation path
+// (routing) share one definition — validate via routing.ValidateMatchers.
+type Matcher = routing.Matcher
 
-// RouteReceiver is one route destination.
-type RouteReceiver struct {
-	ChannelID    string `json:"channel_id"`
-	ReceiverID   string `json:"receiver_id"`
-	SendResolved bool   `json:"send_resolved"`
-}
+// RouteReceiver is one route destination (aliases routing.Receiver for the
+// same single-definition reason as Matcher).
+type RouteReceiver = routing.Receiver
 
 // Route is a tenant route policy (immutable versioned rows).
 type Route struct {
@@ -96,29 +92,13 @@ func NewService(store Store) *Service { return &Service{store: store} }
 // worker's dial guard; production configs never set it).
 func (s *Service) SetAllowPrivate(allow bool) { s.allowPrivate = allow }
 
-var matcherOps = map[string]bool{"EQ": true, "NEQ": true, "REGEX_IN": true, "REGEX_NOT_IN": true}
-
-func validateMatchers(ms []Matcher) error {
-	if len(ms) == 0 {
-		return fmt.Errorf("at least one matcher is required")
-	}
-	for _, m := range ms {
-		if m.Name == "" || !matcherOps[m.Op] {
-			return fmt.Errorf("invalid matcher %q (op must be EQ/NEQ/REGEX_IN/REGEX_NOT_IN)", m.Name)
-		}
-		if m.Op == "REGEX_IN" || m.Op == "REGEX_NOT_IN" {
-			if _, err := regexp.Compile(m.Value); err != nil {
-				return fmt.Errorf("matcher %q: bad regex: %w", m.Name, err)
-			}
-		}
-	}
-	return nil
-}
+// (matcher validation moved to routing.ValidateMatchers — one definition for
+// the write path here and the evaluation path there.)
 
 // CreateRoute validates and persists a route version.
 func (s *Service) CreateRoute(ctx context.Context, tenantID, actor string, r *Route) (*Route, error) {
 	r.TenantID = tenantID
-	if err := validateMatchers(r.Matchers); err != nil {
+	if err := routing.ValidateMatchers(r.Matchers); err != nil {
 		return nil, err
 	}
 	if len(r.Receivers) == 0 {
@@ -144,7 +124,7 @@ func (s *Service) SetRouteEnabled(ctx context.Context, tenantID, policyID string
 // the service, never trusted from the wire).
 func (s *Service) CreateSilence(ctx context.Context, tenantID string, sl *Silence) error {
 	sl.TenantID = tenantID
-	if err := validateMatchers(sl.Matchers); err != nil {
+	if err := routing.ValidateMatchers(sl.Matchers); err != nil {
 		return err
 	}
 	if !sl.EndsAt.After(sl.StartsAt) {
@@ -187,10 +167,10 @@ func (s *Service) PreviewSilences(ctx context.Context, tenantID string, labels m
 	out := make([]PreviewMatch, 0, len(silences))
 	for _, sl := range silences {
 		pm := PreviewMatch{SilenceID: sl.SilenceID}
-		inWindow := !at.Before(sl.StartsAt) && at.Before(sl.EndsAt)
+		inWindow := routing.CoversWindow(sl.StartsAt, sl.EndsAt, at)
 		for _, m := range sl.Matchers {
 			label := m.Name + " " + m.Op + " " + m.Value
-			if matchOne(m, labels) {
+			if m.Matches(labels) {
 				pm.Matched = append(pm.Matched, label)
 			} else {
 				pm.Unmatched = append(pm.Unmatched, label)
@@ -200,29 +180,6 @@ func (s *Service) PreviewSilences(ctx context.Context, tenantID string, labels m
 		out = append(out, pm)
 	}
 	return out, nil
-}
-
-func matchOne(m Matcher, labels map[string]string) bool {
-	v, ok := labels[m.Name]
-	switch m.Op {
-	case "EQ":
-		return ok && v == m.Value
-	case "NEQ":
-		return !ok || v != m.Value
-	case "REGEX_IN":
-		if !ok {
-			return false
-		}
-		re := regexp.MustCompile(m.Value)
-		return re.MatchString(v)
-	case "REGEX_NOT_IN":
-		if !ok {
-			return true
-		}
-		re := regexp.MustCompile(m.Value)
-		return !re.MatchString(v)
-	}
-	return false
 }
 
 // CreateChannel validates the endpoint (scheme + SSRF at config time) and

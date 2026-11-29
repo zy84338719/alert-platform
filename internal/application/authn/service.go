@@ -5,9 +5,8 @@ package authn
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
+	"github.com/example/alert-platform/internal/domain/credential"
 	"regexp"
 )
 
@@ -120,10 +119,10 @@ func (s *Service) Require(ctx context.Context, token, permission string) (*Ident
 	return id, nil
 }
 
-// TokenHash is the stored form of platform tokens.
+// TokenHash is the stored form of platform tokens (salted via the
+// domain-separation prefix; the shared helper keeps one algorithm everywhere).
 func TokenHash(token string) string {
-	sum := sha256.Sum256([]byte("platform-token/v1|" + token))
-	return hex.EncodeToString(sum[:])
+	return credential.Hash("platform-token/v1|" + token)
 }
 
 // secretKeys matches credential-shaped keys (AUTH-003 脱敏).

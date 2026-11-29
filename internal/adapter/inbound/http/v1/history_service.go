@@ -31,16 +31,14 @@ func SetHistorySvc(svc *history.Service) { HistorySvc = svc }
 // @router /history/v1/transitions [GET]
 func ListHistoryTransitions(ctx context.Context, c *app.RequestContext) {
 	var req historyv1.ListHistoryTransitionsRequest
-	if err := c.BindAndValidate(&req); err != nil {
-		mw.Fail(ctx, c, ekiterrors.NewBadRequestError(err.Error()))
+	if !bindReq(ctx, c, &req) {
 		return
 	}
 	identity, ok := requirePerm(ctx, c, authn.PermAlertsRead)
 	if !ok {
 		return
 	}
-	if HistorySvc == nil {
-		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(50307, 503, "history service not wired"))
+	if historySvcOr503(ctx, c) == nil {
 		return
 	}
 	now := time.Now()

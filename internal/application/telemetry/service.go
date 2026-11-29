@@ -8,9 +8,10 @@ import (
 	"sync"
 	"time"
 
-	oekitmetrics "github.com/oekit/metrics"
 	"github.com/prometheus/client_golang/prometheus"
 
+	"github.com/example/alert-platform/internal/application/metricsutil"
+	"github.com/example/alert-platform/internal/application/worker"
 	"github.com/oekit/logx"
 )
 
@@ -60,13 +61,7 @@ var registerOnce sync.Once
 
 func registerMetrics() {
 	registerOnce.Do(func() {
-		for _, c := range []prometheus.Collector{activeAlerts, openIncidents, sourceHeartbeatAge} {
-			if err := oekitmetrics.Registry.Register(c); err != nil {
-				if _, ok := err.(prometheus.AlreadyRegisteredError); !ok {
-					panic(err)
-				}
-			}
-		}
+		metricsutil.Register(activeAlerts, openIncidents, sourceHeartbeatAge)
 	})
 }
 
@@ -107,32 +102,22 @@ func (s *Service) SetOwner(owner string) { s.owner = owner }
 // Run samples until ctx is done. Failures are logged and retried on the next
 // tick — a metrics outage must never affect alert processing.
 func (s *Service) Run(ctx context.Context) error {
-	ticker := time.NewTicker(s.interval)
-	defer ticker.Stop()
 	logx.CtxInfo(ctx, "telemetry sampler started", "interval", s.interval.String())
-	defer func() {
-		if s.leaser != nil && s.owner != "" {
-			_ = s.leaser.ReleaseNamedLease(context.Background(), "telemetry.sampler", s.owner)
+	loop := worker.LeasedLoop{
+		Interval: s.interval, Name: "telemetry",
+		Task: func(ctx context.Context) { _ = s.sample(ctx) },
+	}
+	if s.leaser != nil && s.owner != "" {
+		name := "telemetry.sampler"
+		loop.Owner = s.owner
+		loop.Acquire = func(ctx context.Context, owner string, ttl time.Duration) (bool, error) {
+			return s.leaser.AcquireNamedLease(ctx, name, owner, ttl)
 		}
-	}()
-	for {
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-ticker.C:
-			if s.leaser != nil && s.owner != "" {
-				ok, err := s.leaser.AcquireNamedLease(ctx, "telemetry.sampler", s.owner, s.interval*3)
-				if err != nil {
-					logx.CtxError(ctx, "telemetry lease failed", logx.ErrKey, err)
-					continue
-				}
-				if !ok {
-					continue // another replica samples; gauges are global
-				}
-			}
-			_ = s.sample(ctx)
+		loop.Release = func(ctx context.Context, owner string) error {
+			return s.leaser.ReleaseNamedLease(ctx, name, owner)
 		}
 	}
+	return loop.Run(ctx)
 }
 
 // SampleOnce performs one sampling pass (tests/ops). Returns error only when

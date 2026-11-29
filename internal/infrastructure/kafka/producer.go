@@ -114,11 +114,18 @@ var ErrNoBrokers = errors.New("kafka: broker list is empty")
 // PublishEvent realizes the application/ingest.Publisher port: header pairs
 // in, durable write, error on non-acknowledgement.
 func (p *Producer) PublishEvent(ctx context.Context, key string, headers [][2]string, value []byte) error {
+	return p.Publish(ctx, key, headersFromPairs(headers), value)
+}
+
+// headersFromPairs converts the application-layer header pairs onto the
+// kafka-go type (one definition — PublishEvents and the DLQ quarantiner
+// reused it too).
+func headersFromPairs(headers [][2]string) []kafka.Header {
 	hs := make([]kafka.Header, 0, len(headers))
 	for _, h := range headers {
 		hs = append(hs, kafka.Header{Key: h[0], Value: []byte(h[1])})
 	}
-	return p.Publish(ctx, key, hs, value)
+	return hs
 }
 
 // PublishEvents writes a whole batch in ONE Writer call: kafka-go pipelines
@@ -139,11 +146,7 @@ func (p *Producer) PublishEvents(ctx context.Context, msgs []ingest.BatchMessage
 	}
 	kmsgs := make([]kafka.Message, 0, len(msgs))
 	for _, m := range msgs {
-		hdrs := make([]kafka.Header, 0, len(m.Headers))
-		for _, h := range m.Headers {
-			hdrs = append(hdrs, kafka.Header{Key: h[0], Value: []byte(h[1])})
-		}
-		kmsgs = append(kmsgs, kafka.Message{Key: []byte(m.Key), Headers: hdrs, Value: m.Value})
+		kmsgs = append(kmsgs, kafka.Message{Key: []byte(m.Key), Headers: headersFromPairs(m.Headers), Value: m.Value})
 	}
 	return p.writer.WriteMessages(ctx, kmsgs...)
 }

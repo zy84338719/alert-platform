@@ -7,8 +7,6 @@ package edgegw
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -22,8 +20,10 @@ import (
 	"github.com/cloudwego/hertz/pkg/protocol/consts"
 
 	eventv1 "github.com/example/alert-platform/gen/go/alert/event/v1"
+	"github.com/example/alert-platform/internal/adapter/inbound/http/httputil"
 	"github.com/example/alert-platform/internal/adapter/translate"
 	"github.com/example/alert-platform/internal/application/edge"
+	"github.com/example/alert-platform/internal/domain/credential"
 	"github.com/oekit/logx"
 	mw "github.com/oekit/middleware"
 	ekiterrors "github.com/oekit/pkg/errors"
@@ -65,8 +65,7 @@ func (r *registry) load(path string) error {
 }
 
 func (r *registry) auth(token string) (LocalSource, bool) {
-	sum := sha256.Sum256([]byte(token))
-	h := hex.EncodeToString(sum[:])
+	h := credential.Hash(token)
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	s, ok := r.byToken[h]
@@ -110,17 +109,9 @@ func (g *Gateway) Register(h *server.Hertz) {
 	})
 }
 
-func bearer(c *app.RequestContext) string {
-	auth := string(c.GetHeader("Authorization"))
-	if v, ok := strings.CutPrefix(auth, "Bearer "); ok {
-		return strings.TrimSpace(v)
-	}
-	return ""
-}
-
 func (g *Gateway) vendor(want eventv1.SourceType) func(ctx context.Context, c *app.RequestContext) {
 	return func(ctx context.Context, c *app.RequestContext) {
-		src, ok := g.reg.auth(bearer(c))
+		src, ok := g.reg.auth(httputil.BearerToken(c))
 		var wantType string
 		switch want {
 		case eventv1.SourceType_SOURCE_TYPE_DEEPFLOW:

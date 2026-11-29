@@ -18,10 +18,11 @@ package relay
 
 import (
 	"context"
+	"github.com/example/alert-platform/internal/application/metricsutil"
+	"github.com/example/alert-platform/internal/application/worker"
 	"sync"
 	"time"
 
-	oekitmetrics "github.com/oekit/metrics"
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/oekit/logx"
@@ -93,13 +94,7 @@ var registerOnce sync.Once
 
 func registerMetrics() {
 	registerOnce.Do(func() {
-		for _, c := range []prometheus.Collector{publishedTotal, publishErrorsTotal, deadLetterTotal, pendingGauge, failedGauge} {
-			if err := oekitmetrics.Registry.Register(c); err != nil {
-				if _, ok := err.(prometheus.AlreadyRegisteredError); !ok {
-					panic(err)
-				}
-			}
-		}
+		metricsutil.Register(publishedTotal, publishErrorsTotal, deadLetterTotal, pendingGauge, failedGauge)
 	})
 }
 
@@ -161,28 +156,19 @@ func backoff(attempts int) time.Duration {
 // tick — a Kafka outage must never lose committed outbox rows.
 func (s *Service) Run(ctx context.Context) error {
 	logx.CtxInfo(ctx, "domain outbox relay started", "interval", s.interval.String())
-	ticker := time.NewTicker(s.interval)
-	defer ticker.Stop()
-	defer func() { _ = s.store.ReleaseOutboxLease(context.Background(), s.owner) }()
-	for {
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-ticker.C:
-			ok, err := s.store.AcquireOutboxLease(ctx, s.owner, s.lease)
-			if err != nil {
-				publishErrorsTotal.Inc()
-				logx.CtxError(ctx, "outbox relay lease failed", logx.ErrKey, err)
-				continue
-			}
-			if !ok {
-				continue // another live replica is the single writer
-			}
+	return worker.LeasedLoop{
+		Interval: s.interval, TTL: s.lease, Name: "outbox relay", Owner: s.owner,
+		Acquire: s.store.AcquireOutboxLease, Release: s.store.ReleaseOutboxLease,
+		LeaseErr: func(ctx context.Context, err error) {
+			publishErrorsTotal.Inc()
+			logx.CtxError(ctx, "outbox relay lease failed", logx.ErrKey, err)
+		},
+		Task: func(ctx context.Context) {
 			if _, err := s.RunOnce(ctx); err != nil && ctx.Err() == nil {
 				logx.CtxError(ctx, "outbox relay batch failed; rows will retry", logx.ErrKey, err)
 			}
-		}
-	}
+		},
+	}.Run(ctx)
 }
 
 // RunOnce sweeps stale claims, publishes one ordered batch and reports depth.

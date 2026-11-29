@@ -7,10 +7,10 @@ package sourcereg
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/example/alert-platform/internal/domain/credential"
 	"time"
 
 	"github.com/google/uuid"
@@ -96,8 +96,7 @@ func NewService(store Store) *Service { return &Service{store: store} }
 // TokenHash is the one-way form persisted for credentials. Plaintext tokens
 // exist only in the Create response and in the caller's secret store.
 func TokenHash(token string) string {
-	sum := sha256.Sum256([]byte(token))
-	return hex.EncodeToString(sum[:])
+	return credential.Hash(token)
 }
 
 // Create registers a source and returns it together with the plaintext

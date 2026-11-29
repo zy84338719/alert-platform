@@ -4,7 +4,7 @@
 package sseclient
 
 import (
-	oekitmetrics "github.com/oekit/metrics"
+	"github.com/example/alert-platform/internal/application/metricsutil"
 	"github.com/prometheus/client_golang/prometheus"
 )
 
@@ -14,9 +14,5 @@ var reconnectTotal = prometheus.NewCounter(prometheus.CounterOpts{
 })
 
 func init() {
-	if err := oekitmetrics.Registry.Register(reconnectTotal); err != nil {
-		if _, ok := err.(prometheus.AlreadyRegisteredError); !ok {
-			panic(err)
-		}
-	}
+	metricsutil.Register(reconnectTotal)
 }
