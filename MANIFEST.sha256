@@ -7,7 +7,7 @@ c59aa48bdbdf88f86a46c7bb74a4ca7131fcc7b6105809a96348992ffd489fa9  ./Makefile
 cba1f6ea7c9cd7be153d81d017d72221345d7521bc45d2d4a3d593b60008558a  ./README.md
 ac54814d1a847a2fedae4ffed080caf926c16249827f3ec120226b5bcd990a9a  ./buf.gen.yaml
 10ec87ee3eda5c675247b1baae512c2079807eefdeadeb15b80cee4df604d4cf  ./buf.yaml
-2164a7fa947d5aa542a87069ad5b637d5771bcdd909854297c6c3573941bad22  ./cmd/alert-api/main.go
+72afd396b7a1c0fbff2c8e39dac7f32e35220d6baeffd842b56b357bbcd2188a  ./cmd/alert-api/main.go
 9c9a5a35ee663a1e6a903445da196afc8d581506a44858c50cc3e0da09c6a8eb  ./cmd/alert-edge/main.go
 58b5355e4dab67c52d16424297c2fb2bbef8715c4480cadefa802a1ac3df79d8  ./cmd/alert-migrate/main.go
 967e46dd1a639b888b828788d2b0c6afcca2b01ddabe4af7fe306e3c5bbe52ea  ./cmd/alert-worker/main.go
@@ -154,6 +154,8 @@ de22df08b8fdcc223a872de0a4fe40798a7958b3f1973943f8e91e41923aa596  ./internal/ada
 d1a53acc8240aaed697001e1b434c575f2b8fb7521142233763e6ff4e7bf2a81  ./internal/adapter/inbound/http/v1/metrics_service.go
 19f5c5e3194c0c34e87f6ec7eff00b10c20b3d3e61a6eb876f70adebbf84e453  ./internal/adapter/inbound/http/v1/pathparam_test.go
 e0b9552014dcd4aa3b25a344c2e0d19c518a7bee248ace1b4f5a5197d13f7dcf  ./internal/adapter/inbound/http/v1/platform_api.go
+26e8b55944a009fcfc660e2a94893bfc199fd65a8512338957e2ee154a9a4c82  ./internal/adapter/inbound/http/v1/policy_check_api.go
+659b606845489de0bea45483af39ea12173e69deb2412a5f028856a9ff672c74  ./internal/adapter/inbound/http/v1/policy_check_api_test.go
 9aa7ff5731bec99688f839bb052bf4d58fdec36c1112cfcea45c127ae6ae14f3  ./internal/adapter/inbound/http/v1/policy_revisions_api.go
 12caf8eb4ff8ae86781dd12af71f0490dff25e259d48f3ed1391b3ea2004b9b4  ./internal/adapter/inbound/http/v1/policy_revisions_api_test.go
 c83faa303d7b093caac23d51c098c9513b052f3c2217d5e736614b5cec851635  ./internal/adapter/inbound/http/v1/policy_service.go
@@ -208,6 +210,8 @@ f2f3a70751fdc4494602fe34734663b051e542cc562e57a4829e2ec70a73adef  ./internal/app
 9fc9ad27755fd800f3565305cf8a5fd2c0d63306f7cded3a1aea984f577368de  ./internal/application/occurrence/aggregator.go
 bb32dae4c9fa6aefb3482d8cb3fdd7d8801b94f971ed3b85addb54a7fcb9ea26  ./internal/application/occurrence/aggregator_test.go
 c561bee8bca0304ed1e7627416188d71264c7f51ec8ee418addb3e91a8b1557a  ./internal/application/ops/service.go
+97ef7118755e983e1811707438fb45d1a841545a879c2c1a5fbe871eefbd367c  ./internal/application/policycheck/service.go
+63420599d75f14097601b444ab04d4dc639c0721f15cfb0339aa1bc877bfdfc6  ./internal/application/policycheck/service_test.go
 c677d938f71f0959132b4c0e27e23a075f97bc4a0bf344400165899960e39e30  ./internal/application/policymgmt/service.go
 7c9cccbde9a4b2e98d4aa3a87a7ce5f6e869294908f56dc07d748d81ecd87e7a  ./internal/application/policysim/service.go
 4f38ccae385fa5206adb2297c73eaf0b65ee5435afd96acbf905db4d5b1688ec  ./internal/application/policysim/service_test.go
@@ -287,6 +291,7 @@ a8f3816f7b27d40362d33fa6999342ccf5a81d4d4d2c469d0ef59a16e7a30f67  ./internal/inf
 24e8edb394f52b3296002de971e5a79afc8db4f8aaa93db4c364eee932a28652  ./internal/infrastructure/postgres/migrate_test.go
 52fbe1fad2f22e5708c98578b15009a7910b46e1c5054a95702bec5840ab453c  ./internal/infrastructure/postgres/notify_test.go
 e92082b8b87fbc1a600cde1cf1ea9c4332202293c2641ab9e2adfa4e33f1d49c  ./internal/infrastructure/postgres/pgboot.go
+bdee6c18f5ae5c0d8e05d6511dddeed76ba708c09d4b063b57c31e7b2729cc36  ./internal/infrastructure/postgres/policy_check_test.go
 9c08aa42a8e8f9886e1bce021811d5a372385f42eb5d69c9a4a8891ade3b0a1f  ./internal/infrastructure/postgres/policy_revisions_test.go
 9847909e4f6a9fbabab3192e392c414bca7436fda19b3b4c437a0e1567d9dd37  ./internal/infrastructure/postgres/policy_sim_test.go
 d752c497487ed9525060acc4a160829d86dbd2fd1f56a1ccc8282d70e3041ddd  ./internal/infrastructure/postgres/policy_store.go
@@ -336,7 +341,7 @@ d88b7602a4a192ce5b72bc9fe754ea19d79545e35d772c0a079dc571f6bc3330  ./migrations/0
 67fe6967642188ff64734719578d4d1824abe33e72325ec358f8fa9daf235b07  ./migrations/0017_correlation_decisions.up.sql
 ebcb7c9fc1be3d93c54d7f1c0fdc4f2ee4f4b2b0e0002c186475253e4947b76d  ./migrations/0018_policy_revisions.down.sql
 5f3a29c2205ca36db1e9f5e4b999c57614dd351ffeff53f3353f9b706804ff86  ./migrations/0018_policy_revisions.up.sql
-716dd2345c7b79e67a5eca60548bdca47eba75d33616e3f535ab8f74780e1b76  ./planning/DEVELOPMENT_LOG.md
+ec3f661e6828c1f45429a03b5efca442efe2a23ad750aa957af6e970f49fdfcf  ./planning/DEVELOPMENT_LOG.md
 97d2cdb288b1a12f2a3502e5f1856a649ffcddad6ff7f4c9dffddda8d11fc579  ./planning/P0-评审纪要-2026-11-13.md
 f5d479698adb00a8b39e65993a964d411db432456ea12a1b46953b0e39ed35c9  ./planning/P10-P13-Production-Roadmap-2026-11-17.md
 49ebcc355985d9b971cb10d46fc07e01444023fcd1787c50a81634d1d9a73ee9  ./planning/P3-v03-评审材料-2026-11-14.md
@@ -347,7 +352,7 @@ f5d479698adb00a8b39e65993a964d411db432456ea12a1b46953b0e39ed35c9  ./planning/P10
 2b8f06d51c49df92b0e2ca509f4efc248d572159bfe15bf114150edd097ecf2f  ./planning/P8-Production-Correctness-2026-11-15.md
 7e19e65d2a111c7740e6005b667504e30163b5ef2ee15441110837fb45cc57bc  ./planning/P9-Observability-and-Metrics-Center-2026-11-16.md
 4f2936fc5f14de70ac3fdc06c89ac5c2c28603f8e7d3d34bd2f195a1a8967521  ./planning/README.md
-73aded886ee427663f52f21f5c8b2e2d80f070c8b2b4f76ffe99f829db900251  ./planning/backlog.csv
+973700c65ad35f164e70381650fe31958502efdfbd55fa5d83c4aa9b8a1990b6  ./planning/backlog.csv
 04961b653d8638d86fc62f697c69e31cedd00698b34ff44662db7430e1edebb5  ./planning/defects-P4.md
 d7a27408dc48e9bfe4737baaf019b4d089ed932eb9941eb45c0df3ec1e1a297a  ./planning/risk_register.csv
 788bc0497015c189933c097f4f1b56a8fc31d20026874b04bb07ebed40c80148  ./planning/week_schedule.csv

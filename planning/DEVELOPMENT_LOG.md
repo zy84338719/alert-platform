@@ -1454,3 +1454,23 @@ P9-CH-01 ClickHouse 归档（INC-007 联动）、P9-INT-01 真实集成（BLOCKE
   `policysim` 单测（窗口校验/默认值/跳过非生命周期信号/排序/默认渠道回落/错误透传）与
   API 契约测试（401/403/400×3/200）。
 - 验证：目标包测试全绿；门禁见下方（make check/lint/MANIFEST）。
+
+---
+
+## 2026-12-06 · R39：P12-006 批量策略校验与静默冲突检测交付
+
+- **新包 `internal/application/policycheck`（只读 linter）**：一次跑完五类检查并**逐项定位
+  到对象**——①`invalid_matcher`（op 白名单/正则可编译，捕获绕过写路径校验的历史行）；
+  ②`missing_channel`（路由 receiver 指向不存在的渠道，error）/`disabled_channel`（渠道停用，
+  warning，投递会进死信）；③`invalid_window`（静默 ends ≤ starts）与 `long_silence`
+  （窗口 >24h，会连带压掉升级页）；④`duplicate_route`（matcher 集完全相同的路由互相遮蔽，
+  canonical 集合比较）；⑤`silence_route_overlap`（静默与路由在同名字段上**可兼容**——
+  EQ/EQ 相等、EQ/REGEX 命中、EQ/REGEX_NOT_IN 未命中、NEQ/EQ 不等；正则对正则/未知 op
+  保守判定，未知 op 直接不兼容并交由 invalid_matcher 报）。过期静默不参与冲突（已无作用）。
+- **报告**：`{rule_version, checked{routes,silences,channels}, errors, warnings, issues[]}`，
+  issues 确定性排序（error 在前，再按 object_type/id/code/related）。
+- **API**：`GET /policies/v1/validate`（手写运维面，`policies:read`；401/403/503/200）。
+- **验证**：`policycheck` 单测（10 例 overlap 表驱动：EQ/EQ、EQ/REGEX 命中与未命中、
+  REGEX_NOT_IN、NEQ/EQ、未知 op；服务级夹具覆盖五类问题与过期静默豁免、错误传播）+
+  PG `TestPolicyCheckLocatesIssues`（真实行 + 直插 SQL 脏行，逐项定位）+ API 契约测试
+  （401/403/200）；make check 全绿、lint 0、MANIFEST 重生成。
