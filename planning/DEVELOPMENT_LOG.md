@@ -1566,3 +1566,28 @@ P9-CH-01 ClickHouse 归档（INC-007 联动）、P9-INT-01 真实集成（BLOCKE
   **`scripts/drill_policy_rollout.sh` 换 IDL 路由后五阶段复跑 PASS**；lint 0。
 - 备注：治理/质量端点错误体从手写裸 JSON 切换为平台统一信封（IDL 化的目的；控制台消费面
   在 P12-011 对齐），成功响应字段名沿用 proto snake_case。
+
+---
+
+## 2026-12-06 · R44：P12-011 治理与质量控制台页面交付（P12 收口）
+
+- **控制台四页**（复用既有 SPA 模式与统一信封）：
+  - **策略版本**（#/governance）：按 object_type/object_id 查询修订历史（版本/动作/操作人/
+    时间/字段级 diff），权限随对象类型（route/silence=policies:read、channel=channels:read）。
+  - **模拟**（#/simulate）：历史窗口回放（dry-run），展示求值数/路由静默数/升级预览与逐事件
+    决策（版本/静默/接收人）。
+  - **灰度**（#/rollouts）：列表 + 表单保存（stage/集群/来源/比例）+ 受影响面预览 +
+    一键回滚（改回 shadow）+ 转正（DELETE 移除门）。
+  - **质量**（#/quality）：降噪对比卡片（P12-009）+ 最近 7 天日滚存表（MTTA/MTTR/重复率/
+    无人确认/抑制/误报代理）+ 「重算昨日」。
+- **证据过程中修复的真问题**：来源未带 `occurred_at` 时 `event_history.occurred_at` 为 NULL，
+  `ListEvents` 的时间过滤整体漏掉该类事件（模拟/事件历史全空）。改为
+  `COALESCE(occurred_at, received_at)` 参与过滤/排序/返回，新增
+  `TestListEventsFallsBackToReceivedAt`。
+- **控制台健壮性**：proto 响应零值被 `omitempty` 省略（如 shadow 的 percent=0、日表 0 值），
+  页面统一 `?? 0` 兜底，不再出现 `undefined%`。
+- **证据**：真实栈（专用库 schema 20 + api/worker）走通「模拟→灰度→回滚→版本→质量」，
+  截图五张 + 说明：`docs/evidence/P12-console-verification-2026-12-06.md`。
+- **backlog 收口**：P12-011 DONE；P12 仅余 **P12-002**（DeepFlow 网络证据边，dep ARC-002
+  真实样本，属外部输入阻塞，fixtures 先行留待联调）。
+- 验证：控制台 JS 语法检查、门禁全绿（make check / lint / MANIFEST 重生成）。

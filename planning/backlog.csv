@@ -142,4 +142,4 @@ P12-007,P12,W31,P1,Backend-Core,3,策略灰度发布与回滚,按来源/集群�
 P12-008,P12,W31,P1,Backend-Core,3,告警质量指标日滚存,日滚存重复告警率/抑制率/无人确认率/MTTA/MTTR/来源误报率；数据源 transitions/notification_attempts/incidents(ack),给定时间线单测算出预期 MTTA/MTTR；日表查询 API,INC-003,DONE
 P12-009,P12,W31,P1,Backend-Core,1,关联降噪效果对比,关联前后告警量与通知量同窗口对比（V2 基线 vs 当前）,降噪率报表 API + 单测,P12-001,DONE
 P12-010,P12,W31,P1,Backend-Core,2,治理与质量 API IDL 化,治理/模拟/质量分析端点入 proto + hz 生成；权限面（401/分级）同 P10-007 口径,buf lint/build/drift 全过；权限矩阵测试绿,"P12-005,P12-008",DONE
-P12-011,P12,W31,P2,Frontend,2,治理与质量控制台页面,控制台新增策略版本/模拟/灰度与质量趋势页（复用 /console 与指标页模式）,页面完成模拟→灰度→回滚全流程操作（截图证据）,P12-010,TODO
+P12-011,P12,W31,P2,Frontend,2,治理与质量控制台页面,控制台新增策略版本/模拟/灰度与质量趋势页（复用 /console 与指标页模式）,页面完成模拟→灰度→回滚全流程操作（截图证据）,P12-010,DONE

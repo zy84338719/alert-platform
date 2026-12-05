@@ -546,6 +546,193 @@ function drawMetricChart(box, res) {
     <div class="mt">${legend}</div></div>`;
 }
 
+
+// ------------------------------------------------- P12-011 governance views
+
+function toRFC3339(dtLocal) { return dtLocal ? new Date(dtLocal).toISOString() : ""; }
+function nowLocal(offsetMs) {
+  const d = new Date(Date.now() + (offsetMs || 0));
+  const pad = (n) => String(n).padStart(2, "0");
+  return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) +
+    "T" + pad(d.getHours()) + ":" + pad(d.getMinutes());
+}
+function fmtPct(x) { return (Number(x || 0) * 100).toFixed(1) + "%"; }
+
+views.governance = {
+  async render(main) {
+    main.innerHTML = `
+      <div class="card"><b>策略版本历史（P12-004）</b>
+        <form class="inline" id="gv">
+          <label>对象类型<select name="object_type"><option>route</option><option>silence</option><option>channel</option></select></label>
+          <label>对象 ID<input name="object_id" size="40" placeholder="policy_id / silence_id / channel_id"></label>
+          <label>条数<input name="limit" type="number" value="20" style="width:80px"></label>
+          <button class="primary">查询</button>
+        </form>
+        <p class="muted">route/silence 需要 policies:read，channel 需要 channels:read；结果按版本倒序。</p></div>
+      <div id="gvout"></div>`;
+    document.getElementById("gv").onsubmit = async (e) => {
+      e.preventDefault();
+      const f = new FormData(e.target);
+      const out = document.getElementById("gvout");
+      try {
+        const d = await api("GET", "/policies/v1/revisions?object_type=" + encodeURIComponent(f.get("object_type")) +
+          "&object_id=" + encodeURIComponent(f.get("object_id")) + "&limit=" + encodeURIComponent(f.get("limit")));
+        const rows = d.revisions || [];
+        out.innerHTML = `<table><tr><th>版本</th><th>动作</th><th>操作人</th><th>时间</th><th>diff</th></tr>
+          ${rows.map((r) => `<tr>
+            <td>v${r.version}</td><td><code>${esc(r.action)}</code></td>
+            <td>${esc(r.actor)}</td><td>${esc(ts(r.created_at))}</td>
+            <td><code>${esc(JSON.stringify(r.diff || {}))}</code></td></tr>`).join("")
+          || '<tr><td colspan="5" class="muted">无版本记录。</td></tr>'}</table>`;
+      } catch (err) { out.innerHTML = '<p class="error">查询失败：' + esc(err.message) + "</p>"; }
+    };
+  },
+};
+
+views.simulate = {
+  async render(main) {
+    main.innerHTML = `
+      <div class="card"><b>策略模拟执行 dry-run（P12-005，零副作用）</b>
+        <form class="inline" id="sim">
+          <label>起始<input name="from" type="datetime-local" value="${nowLocal(-3600 * 1000)}"></label>
+          <label>结束<input name="to" type="datetime-local" value="${nowLocal(0)}"></label>
+          <label>条数<input name="limit" type="number" value="200" style="width:90px"></label>
+          <button class="primary">回放</button>
+        </form>
+        <p class="muted">用当前路由/静默回放历史事件窗口；结果与真实入队同源（同输入同决策）。</p></div>
+      <div id="simout"></div>`;
+    document.getElementById("sim").onsubmit = async (e) => {
+      e.preventDefault();
+      const f = new FormData(e.target);
+      const out = document.getElementById("simout");
+      out.innerHTML = '<p class="muted">回放中…</p>';
+      try {
+        const d = await api("POST", "/policies/v1/simulate", {
+          from: toRFC3339(f.get("from")), to: toRFC3339(f.get("to")), limit: Number(f.get("limit")),
+        });
+        const dec = d.decisions || [];
+        out.innerHTML =
+          '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px">' +
+          card("回放事件", d.evaluated || 0, "跳过 " + (d.skipped || 0) + "（occurrence 等）") +
+          card("路由/静默", (d.route_count || 0) + " / " + (d.silence_count || 0), "参与评估的策略数") +
+          card("升级预览", (d.escalation_preview || []).length, "窗口末会升级的 incident") + "</div>" +
+          '<table class="mt"><tr><th>事件</th><th>时间</th><th>告警</th><th>类型</th><th>策略版本</th><th>静默</th><th>接收人</th></tr>' +
+          (dec.map((x) => `<tr>
+            <td><code>${esc(String(x.event_id).slice(0, 12))}</code></td><td>${esc(ts(x.occurred_at))}</td>
+            <td>${esc(x.alert_name)}</td><td>${esc(x.notification_type)}</td>
+            <td>${x.matched_route ? "v" + x.policy_version : "默认渠道"}</td>
+            <td>${x.silenced_by ? '<span class="muted">' + esc(String(x.silenced_by).slice(0, 8)) + "…</span>" : ""}</td>
+            <td>${(x.receivers || []).map((r) => `<code>${esc(r.receiver_id)}</code>`).join(" ") || '<span class="muted">不投递</span>'}</td></tr>`).join("")
+          || '<tr><td colspan="7" class="muted">窗口内无事件。</td></tr>') + "</table>";
+      } catch (err) { out.innerHTML = '<p class="error">回放失败：' + esc(err.message) + "</p>"; }
+    };
+  },
+};
+
+views.rollouts = {
+  async render(main) {
+    const d = await api("GET", "/policies/v1/rollouts");
+    const rows = d.rollouts || [];
+    main.innerHTML = `
+      <div class="card"><b>灰度发布（P12-007）：shadow → partial → full；回滚 = 改回 shadow</b>
+        <form class="inline" id="ro">
+          <label>路由 ID<input name="policy_id" size="38" placeholder="策略 ID（路由列表可见）"></label>
+          <label>阶段<select name="stage"><option>shadow</option><option>partial</option><option>full</option></select></label>
+          <label>集群(逗号)<input name="clusters" placeholder="c1,prod" size="18"></label>
+          <label>来源(逗号)<input name="sources" placeholder="uuid1,uuid2" size="18"></label>
+          <label>比例%<input name="percent" type="number" value="100" min="0" max="100" style="width:80px"></label>
+          <button class="primary">保存灰度门</button>
+        </form>
+        <p class="muted">shadow 不投递但记录 would-be 审计；partial 按告警指纹稳定分桶；DELETE=转正（移除门）。</p></div>
+      <table><tr><th>路由</th><th>阶段</th><th>选择器</th><th>比例</th><th>版本</th><th>操作人</th><th>更新时间</th><th></th></tr>
+      ${rows.map((r) => `<tr>
+        <td><code>${esc(String(r.policy_id).slice(0, 8))}…</code></td>
+        <td><b>${esc(r.stage)}</b></td>
+        <td>${(r.clusters || []).map((c) => "集群:" + esc(c)).join(" ") || ""} ${(r.sources || []).map((s) => "来源:" + esc(String(s).slice(0, 6))).join(" ") || ""} ${(r.clusters || []).length + (r.sources || []).length ? "" : '<span class="muted">全部</span>'}</td>
+        <td>${r.percent ?? 0}%</td><td>v${r.version}</td><td>${esc(r.actor)}</td><td>${esc(ts(r.updated_at))}</td>
+        <td>
+          <button onclick="rlPreview('${esc(r.policy_id)}')">预览</button>
+          <button onclick="rlSet('${esc(r.policy_id)}','shadow')">回滚</button>
+          <button onclick="rlClear('${esc(r.policy_id)}')">转正</button>
+        </td></tr>`).join("") || '<tr><td colspan="8" class="muted">暂无灰度门（路由按 enabled 全量生效）。</td></tr>'}
+      </table><div id="rlout" class="mt"></div>`;
+    document.getElementById("ro").onsubmit = async (e) => {
+      e.preventDefault();
+      const f = new FormData(e.target);
+      const clusters = String(f.get("clusters") || "").split(",").map((x) => x.trim()).filter(Boolean);
+      const sources = String(f.get("sources") || "").split(",").map((x) => x.trim()).filter(Boolean);
+      try {
+        await api("POST", "/policies/v1/rollouts", {
+          policy_id: f.get("policy_id"), stage: f.get("stage"),
+          clusters, sources, percent: Number(f.get("percent")),
+        });
+        route();
+      } catch (err) { alert("保存失败：" + err.message); }
+    };
+  },
+};
+
+window.rlPreview = async function (id) {
+  const out = document.getElementById("rlout");
+  try {
+    const p = await api("GET", "/policies/v1/rollouts/" + id + "/preview?from=" +
+      encodeURIComponent(new Date(Date.now() - 3600 * 1000).toISOString()) + "&to=" + encodeURIComponent(new Date().toISOString()));
+    out.innerHTML = '<div class="card"><b>受影响面预览</b><div class="mt">' +
+      "阶段 " + esc(p.stage) + " · 匹配告警 " + (p.matched ?? 0) + " 条 · 当前准入 " + (p.selected ?? 0) + " 条" +
+      (p.sample_ids && p.sample_ids.length ? '<div class="muted mt">样例：' + p.sample_ids.map((x) => esc(String(x).slice(0, 8))).join(", ") + "…</div>" : "") +
+      "</div></div>";
+  } catch (e) { out.innerHTML = '<p class="error">预览失败：' + esc(e.message) + "</p>"; }
+};
+window.rlSet = async function (id, stage) {
+  try { await api("POST", "/policies/v1/rollouts", { policy_id: id, stage: stage, percent: 0 }); } catch (e) { alert("回滚失败：" + e.message); }
+  route();
+};
+window.rlClear = async function (id) {
+  if (!confirm("转正将移除灰度门，路由对全部流量生效。继续？")) return;
+  try { await api("DELETE", "/policies/v1/rollouts/" + id); } catch (e) { alert("转正失败：" + e.message); }
+  route();
+};
+
+views.quality = {
+  async render(main) {
+    const day = (offsetDays) => {
+      const d = new Date(Date.now() + offsetDays * 86400000);
+      const pad = (n) => String(n).padStart(2, "0");
+      return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+    };
+    const [noise, daily] = await Promise.all([
+      api("GET", "/policies/v1/quality/noise"),
+      api("GET", "/policies/v1/quality/daily?from=" + day(-7) + "&to=" + day(0)),
+    ]);
+    const days = daily.days || [];
+    main.innerHTML =
+      '<div class="card"><b>关联降噪对比（P12-009，最近 24h vs 1:1 基线）</b>' +
+      '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-top:8px">' +
+      card("触发告警", noise.alerts_firing || 0, "firing 实例（窗口内）") +
+      card("Incident", noise.incidents || 0, "基线 " + (noise.baseline_incidents || 0) + " · 降噪 " + fmtPct(noise.incident_reduction_rate)) +
+      card("通知", noise.notifications_total || 0, "其中静默 " + (noise.notifications_suppressed || 0) + " · 降噪 " + fmtPct(noise.notification_reduction_rate)) +
+      '</div></div>' +
+      '<div class="card mt"><b>质量指标日滚存（P12-008，最近 7 天）</b>' +
+      '<button onclick="qualityRollup()" style="float:right">重算昨日</button>' +
+      '<table class="mt"><tr><th>日期</th><th>触发</th><th>去重指纹</th><th>重复率</th><th>Incident</th><th>无人确认</th><th>MTTA</th><th>关闭</th><th>MTTR</th><th>通知</th><th>抑制率</th><th>误报代理</th></tr>' +
+      (days.map((r) => `<tr>
+        <td>${esc(r.day)}</td><td>${r.firing_transitions ?? 0}</td><td>${r.distinct_fingerprints ?? 0}</td>
+        <td>${fmtPct(r.repeat_rate)}</td><td>${r.incidents_created ?? 0}</td><td>${fmtPct(r.unacked_rate)}</td>
+        <td>${Math.round((r.mtta_seconds ?? 0) / 60)}m</td><td>${r.incidents_closed ?? 0}</td>
+        <td>${Math.round((r.mttr_seconds ?? 0) / 60)}m</td><td>${r.notifications_total ?? 0}</td>
+        <td>${fmtPct(r.suppress_rate)}</td><td>${fmtPct(r.false_positive_rate)}</td></tr>`).join("")
+      || '<tr><td colspan="12" class="muted">暂无日滚存（worker 每小时补算，或点右侧重算）。</td></tr>') +
+      "</table></div>";
+  },
+};
+
+window.qualityRollup = async function () {
+  try {
+    await api("POST", "/policies/v1/quality/rollup");
+    route();
+  } catch (e) { alert("重算失败：" + e.message); }
+};
+
 // ---------------------------------------------------------------- router
 function route() {
   const hash = location.hash || "#/";

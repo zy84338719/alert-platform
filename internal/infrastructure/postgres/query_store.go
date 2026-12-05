@@ -209,15 +209,17 @@ func (s *QueryStore) ListTransitionsRange(ctx context.Context, tenantID string, 
 
 // ListEvents (P0-05) reads the event history, newest first, tenant-scoped.
 func (s *QueryStore) ListEvents(ctx context.Context, f query.EventFilter) ([]query.Event, error) {
+	// occurred_at is nullable (sources may omit it); fall back to received_at so
+	// the history window and the policy simulator never lose such events.
 	rows, err := s.pool.Query(ctx, `
 		SELECT event_id, transport_id, kind, signal, COALESCE(severity,''), alert_name,
 			COALESCE(cluster_id,''), COALESCE(entity_type,''), COALESCE(entity_uid,''),
-			COALESCE(namespace,''), labels, occurred_at
+			COALESCE(namespace,''), labels, COALESCE(occurred_at, received_at) AS event_at
 		FROM event_history
 		WHERE tenant_id=$1
-		  AND ($2::timestamptz IS NULL OR occurred_at >= $2)
-		  AND ($3::timestamptz IS NULL OR occurred_at < $3)
-		ORDER BY occurred_at DESC
+		  AND ($2::timestamptz IS NULL OR COALESCE(occurred_at, received_at) >= $2)
+		  AND ($3::timestamptz IS NULL OR COALESCE(occurred_at, received_at) < $3)
+		ORDER BY COALESCE(occurred_at, received_at) DESC
 		LIMIT $4`, f.TenantID, nullTime(f.From), nullTime(f.To), f.Limit)
 	if err != nil {
 		return nil, fmt.Errorf("list events: %w", err)
