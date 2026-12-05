@@ -136,7 +136,7 @@ P12-001,P12,W30,P0,Backend-Core,3,确定性关联引擎 V2：实体 UID 图谱,C
 P12-002,P12,W30,P1,Backend-Integration,2,DeepFlow 网络关系关联边,以 DeepFlow 网络邻接/依赖关系作关联证据边；contracts/fixtures 先行（真实样本随 ARC-002 联调）,网络边关联附证据行且可人工解除；fixtures 单测全绿,ARC-002,TODO
 P12-003,P12,W30,P1,Backend-Core,2,关联证据留存与人工解除,关联决策行（边/理由/版本）+ 拆分与解除 API + 审计（扩展现有 Link/Unlink）,解除后告警回归原 incident；审计可查变更人与理由,P12-001,DONE
 P12-004,P12,W30,P1,Backend-Governance,2,策略版本与变更审计,Route/Silence/Channel 版本历史 + diff + 变更审计（复用 expectedVersion 乐观锁）,任意策略可回看历史版本与变更记录（API + 测试）,POL-001,DONE
-P12-005,P12,W30,P0,Backend-Core,3,策略模拟执行（dry-run）,对历史事件窗口回放评估路由/抑制/升级决策；零副作用；预览受影响告警,模拟结果与真实执行对拍一致（同输入同决策）且带预览 API,P12-004,TODO
+P12-005,P12,W30,P0,Backend-Core,3,策略模拟执行（dry-run）,对历史事件窗口回放评估路由/抑制/升级决策；零副作用；预览受影响告警,模拟结果与真实执行对拍一致（同输入同决策）且带预览 API,P12-004,DONE
 P12-006,P12,W31,P1,Backend-Governance,2,批量校验与静默冲突检测,策略 lint（非法 matcher/引用缺失）+ 静默与路由/升级冲突检测；批量校验报告,冲突项定位到具体规则与静默（测试夹具全覆盖）,P12-004,TODO
 P12-007,P12,W31,P1,Backend-Core,3,策略灰度发布与回滚,按来源/集群分组或比例灰度（shadow→partial→full）+ 一键回滚；变更可预览受影响面,灰度与回滚 drill 通过（期间既有通知不受干扰）,P12-005,TODO
 P12-008,P12,W31,P1,Backend-Core,3,告警质量指标日滚存,日滚存重复告警率/抑制率/无人确认率/MTTA/MTTR/来源误报率；数据源 transitions/notification_attempts/incidents(ack),给定时间线单测算出预期 MTTA/MTTR；日表查询 API,INC-003,TODO

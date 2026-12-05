@@ -1432,3 +1432,25 @@ P9-CH-01 ClickHouse 归档（INC-007 联动）、P9-INT-01 真实集成（BLOCKE
   create+disable：secret 快照 `[set]` 且全表无明文；跨租户不可见）+ `TestPolicyRevisionsAPI`
   （401/400×2/403/200 + 租户来源）；migrate_test 18（wantTables 同步）；既有策略/事件测试适配后全绿。
 - **部署注意**：schema 17→18，集群升级需跑 0018（与 0017 一并在下次 rpi-k3s 升级）。
+
+---
+
+## 2026-12-05 · R38：P12-005 策略模拟执行（dry-run）交付
+
+- **模拟器（新包 `internal/application/policysim`）**：对历史事件窗口 `[from,to)` 回放——
+  读取当前 routes（enabled）/silences（含已过期，按**事件时刻**判定窗口）/默认渠道，
+  用与真实链路**同一个** `routing.EvaluateForStateChange`（docs/04 §5 顺序）逐事件求值；
+  事件按 (occurred_at, event_id) 惰性排序；occurrence/no_data/info 不产生路由决策（计入
+  skipped）。**与真实入队严格对齐**：无路由命中 ⇒ 回落租户默认渠道（policy_version=0），
+  无默认渠道 ⇒ 不投递。零副作用（测试断言 outbox 行数不变）。
+- **升级预览**：`Store.EscalationPreview(tenant, every, at)` —— `EscalatableIncidents` 的
+  只读孪生（显式时刻、租户内），返回窗口末刻"将会升级"的 incident（stage）。
+- **API**：`POST /policies/v1/simulate`（手写运维面，`policies:read`；body
+  `{from,to,limit}` RFC3339，默认最近 1h，窗口上限 24h，回放上限 500 条；非法 400/未认证
+  401/越权 403/未装配 503）。
+- **验收对拍**：`TestPolicySimulationParity` —— 真实 ingest 三条事件（路由命中 / 路由+静默 /
+  无路由回落），把 outbox 实际行与模拟决策逐项比对（channel/receiver/status/policy_version
+  全等），并断言模拟零写入；回填 incident 时间后升级预览命中（stage 0）。另有
+  `policysim` 单测（窗口校验/默认值/跳过非生命周期信号/排序/默认渠道回落/错误透传）与
+  API 契约测试（401/403/400×3/200）。
+- 验证：目标包测试全绿；门禁见下方（make check/lint/MANIFEST）。

@@ -20,6 +20,7 @@ import (
 	"github.com/example/alert-platform/internal/application/health"
 	"github.com/example/alert-platform/internal/application/notify"
 	"github.com/example/alert-platform/internal/application/ops"
+	"github.com/example/alert-platform/internal/application/policysim"
 	"github.com/example/alert-platform/internal/application/relay"
 	"github.com/example/alert-platform/internal/application/routing"
 	domainalert "github.com/example/alert-platform/internal/domain/alert"
@@ -1808,6 +1809,35 @@ func (s *Store) unlinkedPairs(ctx context.Context, tenantID string) (map[string]
 			return nil, err
 		}
 		out[pair] = true
+	}
+	return out, rows.Err()
+}
+
+// EscalationPreview is the read-only twin of EscalatableIncidents at an
+// explicit instant (P12-005 simulation): the incidents that WOULD escalate at
+// `at` if nothing changes. Never writes.
+func (s *Store) EscalationPreview(ctx context.Context, tenantID string, every time.Duration, at time.Time) ([]policysim.EscalationItem, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT i.id::text, i.created_at,
+		       COALESCE((SELECT max(e.stage) FROM incident_escalations e WHERE e.incident_id=i.id), 0)
+		FROM incidents i
+		WHERE i.tenant_id=$1 AND i.status='open'
+		  AND i.created_at < $2::timestamptz - ($3::bigint * interval '1 second')
+		  AND COALESCE((SELECT max(e.notified_at) FROM incident_escalations e WHERE e.incident_id=i.id), i.created_at)
+		      < $2::timestamptz - ($3::bigint * interval '1 second')
+		ORDER BY i.created_at
+		LIMIT 200`, tenantID, at, secondsOf(every))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []policysim.EscalationItem
+	for rows.Next() {
+		var it policysim.EscalationItem
+		if err := rows.Scan(&it.IncidentID, &it.CreatedAt, &it.Stage); err != nil {
+			return nil, err
+		}
+		out = append(out, it)
 	}
 	return out, rows.Err()
 }
