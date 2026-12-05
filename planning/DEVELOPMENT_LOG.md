@@ -1383,3 +1383,30 @@ P9-CH-01 ClickHouse 归档（INC-007 联动）、P9-INT-01 真实集成（BLOCKE
   时累加；`TestCorrelationMergeMetric` 覆盖累加与 no-op 两路径。
 - **验证**：correlation/escalation 单测全过、PG 相关性回归绿、`make lint` 0 issues、
   `go build` OK、门禁全绿、MANIFEST 重生成。
+
+---
+
+## 2026-12-05 · R36：P12-003 关联证据留存与人工解除交付
+
+- **决策台账（迁移 0017 `correlation_decisions`）**：每次自动/手工关联落一行——
+  边证据（图令牌）、规则版本（auto `p12-001/v1` / manual `manual/v1`）、决策人/时间、
+  以及告警**原 incident**（AutoLink 退休前的 solo 1:1）；剥离后仍保留历史（partial unique
+  仅约束 `decision='merged'` 的活跃行），重新关联会再插新行。
+- **自动关联写入**：`AutoLink` 同事务记录 evidence（JSON）、规则版本、原 incident；
+  审计行保持原样（兼容）。**手工关联**：`LinkAlert` 记录操作人 + 理由（新增 `reason` 字段，
+  proto 扩展 + gen 重生成）。
+- **拆分/解除**：`UnlinkAlert` 现在同时支持 manual 与 auto_correlated：
+  auto 链接被解除时恢复告警的 `derived_1to1` 自链接，并在原 incident 确为
+  `closed/auto_merged` 时重开（人工关闭的不动）；决策行标记 `unlinked` + 解除人/理由；
+  审计 details 增 reason/relation_type/restored_incident。`derived_1to1` 自链接不可删
+  （ErrNotFound）。
+- **人工意图抑制**：`CorrelateOnce` 载入 `unlinked` 决策对，**永不自动再合**被人工拆开的
+  (incident, alert) 对——图规则让位于操作员判断；重新合入需显式手工 Link。
+- **可解释面**：`GetIncidentDetail` 左连活跃决策行，`LinkedAlert` 增 evidence/rule_version/
+  decided_by/decided_at/reason（IDL 扩展，向后兼容）。
+- **验证**：PG 集成 `TestCorrelationDecisionAndSplitRestore`（决策行证据/版本、detail 透出、
+  拆分恢复原 incident+重开、审计理由、自链接拒删、二次扫描 0 且不复活）+
+  `TestManualLinkDecisionAndUnlink`（手工决策/理由、解除、重链历史两行）；migrate_test 17；
+  idl-drift 通过；既有相关性/事件测试全绿；回放 drill 增决策台账断言（merged=1、
+  evidence 含 host 令牌、rule_version=p12-001/v1）并 PASS。
+- **部署注意**：schema 16→17，集群升级需跑 0017（rpi-k3s 下次镜像升级时一并）。

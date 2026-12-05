@@ -190,15 +190,15 @@ func TestManualLinkUnlinkReversible(t *testing.T) {
 	}
 
 	// Wrong version -> 409 semantics.
-	if _, err := svc.LinkAlert(ctx, incStore, tenantA, incidentID, instance2, "alice", 99); err != incident.ErrVersionConflict {
+	if _, err := svc.LinkAlert(ctx, incStore, tenantA, incidentID, instance2, "alice", "", 99); err != incident.ErrVersionConflict {
 		t.Fatalf("wrong version: %v", err)
 	}
-	v, err := svc.LinkAlert(ctx, incStore, tenantA, incidentID, instance2, "alice", 1)
+	v, err := svc.LinkAlert(ctx, incStore, tenantA, incidentID, instance2, "alice", "", 1)
 	if err != nil || v != 2 {
 		t.Fatalf("link: v=%d err=%v", v, err)
 	}
 	// Unlink (reversible) — and the reversal is audited.
-	if err := svc.UnlinkAlert(ctx, incStore, tenantA, incidentID, instance2, "alice"); err != nil {
+	if err := svc.UnlinkAlert(ctx, incStore, tenantA, incidentID, instance2, "alice", ""); err != nil {
 		t.Fatal(err)
 	}
 	var unlinkAudit int
@@ -210,7 +210,7 @@ func TestManualLinkUnlinkReversible(t *testing.T) {
 		t.Fatalf("unlink audit rows = %d, want 1 (reversal leaves a trace)", unlinkAudit)
 	}
 	// Relink works after unlink (reversible in both directions).
-	if _, err := svc.LinkAlert(ctx, incStore, tenantA, incidentID, instance2, "alice", 3); err != nil {
+	if _, err := svc.LinkAlert(ctx, incStore, tenantA, incidentID, instance2, "alice", "", 3); err != nil {
 		t.Fatalf("relink: %v", err)
 	}
 }

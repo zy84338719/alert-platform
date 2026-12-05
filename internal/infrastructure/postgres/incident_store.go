@@ -2,13 +2,16 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strconv"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/example/alert-platform/internal/application/correlation"
 	"github.com/example/alert-platform/internal/application/incident"
 )
 
@@ -148,10 +151,11 @@ func (s *IncidentStore) Acknowledge(ctx context.Context, tenantID, incidentID, a
 	return s.Get(ctx, tenantID, incidentID)
 }
 
-// LinkAlert adds a manual correlation row, bumping the incident version and
-// writing an audit entry (INC-001: reversible + audited). Idempotent per
-// (incident, instance): a repeat just returns the current version.
-func (s *IncidentStore) LinkAlert(ctx context.Context, tenantID, incidentID, instanceID, actor string, expectedVersion int64) (int64, error) {
+// LinkAlert adds a manual correlation row, bumps the incident version, writes
+// the audit entry and a manual correlation_decisions row (P12-003: who linked
+// it and why). Idempotent per (incident, instance): a repeat just returns the
+// current version.
+func (s *IncidentStore) LinkAlert(ctx context.Context, tenantID, incidentID, instanceID, actor, reason string, expectedVersion int64) (int64, error) {
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return 0, err
@@ -183,8 +187,16 @@ func (s *IncidentStore) LinkAlert(ctx context.Context, tenantID, incidentID, ins
 			WHERE tenant_id=$1 AND id=$2`, tenantID, incidentID); err != nil {
 			return 0, err
 		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO correlation_decisions
+				(id, tenant_id, incident_id, alert_instance_id, relation_type, rule_version, reason, decided_by)
+			VALUES ($1,$2,$3,$4,'manual','manual/v1',$5,$6)
+			ON CONFLICT (incident_id, alert_instance_id) WHERE decision='merged' DO NOTHING`,
+			uuid.NewString(), tenantID, incidentID, instanceID, reason, actor); err != nil {
+			return 0, err
+		}
 		if err := writeAuditTx(ctx, tx, tenantID, actor, "incident.link_alert", "incident", incidentID,
-			map[string]any{"instance_id": instanceID}); err != nil {
+			map[string]any{"instance_id": instanceID, "reason": reason}); err != nil {
 			return 0, err
 		}
 		version++
@@ -195,23 +207,73 @@ func (s *IncidentStore) LinkAlert(ctx context.Context, tenantID, incidentID, ins
 	return version, nil
 }
 
-// UnlinkAlert removes a manual row and records the removal in the audit
-// trail — the reversal itself leaves a trace (INC-001/006).
-func (s *IncidentStore) UnlinkAlert(ctx context.Context, tenantID, incidentID, instanceID, actor string) error {
+// UnlinkAlert removes a manual OR auto_correlated link and records the
+// reversal (actor + reason) in the audit trail and the decision ledger
+// (INC-001/006, P12-003). An auto link is SPLIT: the alert's original solo
+// incident is reopened (when it was auto-closed) and the derived 1:1 link is
+// restored — the alert returns to where it came from. derived_1to1 rows are
+// the alert's own self link and can never be unlinked.
+func (s *IncidentStore) UnlinkAlert(ctx context.Context, tenantID, incidentID, instanceID, actor, reason string) error {
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	tag, err := tx.Exec(ctx, `
-		DELETE FROM incident_alerts
-		WHERE tenant_id=$1 AND incident_id=$2 AND alert_instance_id=$3 AND relation_type='manual'`,
-		tenantID, incidentID, instanceID)
+	var relation string
+	err = tx.QueryRow(ctx, `
+		SELECT relation_type FROM incident_alerts
+		WHERE tenant_id=$1 AND incident_id=$2 AND alert_instance_id=$3 FOR UPDATE`,
+		tenantID, incidentID, instanceID).Scan(&relation)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return incident.ErrNotFound
+	}
 	if err != nil {
 		return err
 	}
-	if tag.RowsAffected() == 0 {
-		return incident.ErrNotFound // not linked, or a derived link (not removable)
+	if relation == "derived_1to1" {
+		return incident.ErrNotFound // the alert's own self link is not removable
+	}
+	if _, err := tx.Exec(ctx, `
+		DELETE FROM incident_alerts
+		WHERE tenant_id=$1 AND incident_id=$2 AND alert_instance_id=$3`,
+		tenantID, incidentID, instanceID); err != nil {
+		return err
+	}
+	restored := ""
+	if relation == "auto_correlated" {
+		var original *string
+		err := tx.QueryRow(ctx, `
+			SELECT original_incident_id::text FROM correlation_decisions
+			WHERE tenant_id=$1 AND incident_id=$2 AND alert_instance_id=$3 AND decision='merged'`,
+			tenantID, incidentID, instanceID).Scan(&original)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if original != nil && *original != "" {
+			// Reopen only incidents the merge itself retired; a human-closed
+			// incident keeps its state (the link is still restored).
+			if _, err := tx.Exec(ctx, `
+				UPDATE incidents SET status='open', close_reason='', version=version+1, updated_at=now()
+				WHERE tenant_id=$1 AND id=$2 AND status='closed' AND close_reason='auto_merged'`,
+				tenantID, *original); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO incident_alerts (tenant_id, incident_id, alert_instance_id, relation_type)
+				VALUES ($1,$2,$3,'derived_1to1')
+				ON CONFLICT (incident_id, alert_instance_id) DO NOTHING`,
+				tenantID, *original, instanceID); err != nil {
+				return err
+			}
+			restored = *original
+		}
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE correlation_decisions
+		SET decision='unlinked', resolved_by=$4, resolved_at=now(), resolve_reason=$5
+		WHERE tenant_id=$1 AND incident_id=$2 AND alert_instance_id=$3 AND decision='merged'`,
+		tenantID, incidentID, instanceID, actor, reason); err != nil {
+		return err
 	}
 	if _, err := tx.Exec(ctx, `
 		UPDATE incidents SET version=version+1, updated_at=now()
@@ -219,7 +281,7 @@ func (s *IncidentStore) UnlinkAlert(ctx context.Context, tenantID, incidentID, i
 		return err
 	}
 	if err := writeAuditTx(ctx, tx, tenantID, actor, "incident.unlink_alert", "incident", incidentID,
-		map[string]any{"instance_id": instanceID}); err != nil {
+		map[string]any{"instance_id": instanceID, "reason": reason, "relation_type": relation, "restored_incident": restored}); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -228,9 +290,9 @@ func (s *IncidentStore) UnlinkAlert(ctx context.Context, tenantID, incidentID, i
 // IncidentDetail is the workbench payload (INC-003/008): the incident, its
 // linked alerts with evidence, and the escalation trail.
 type IncidentDetail struct {
-	Incident    incident.Incident
+	Incident     incident.Incident
 	LinkedAlerts []LinkedAlert
-	Escalations []Escalation
+	Escalations  []Escalation
 }
 
 // LinkedAlert carries the correlation provenance of one link.
@@ -241,6 +303,13 @@ type LinkedAlert struct {
 	Severity     string
 	State        string
 	StartedAt    time.Time
+	// P12-003 decision provenance: set for auto_correlated/manual links, empty
+	// for the derived_1to1 self link.
+	Evidence    []string
+	RuleVersion string
+	DecidedBy   string
+	DecidedAt   *time.Time
+	Reason      string
 }
 
 // Escalation is one recorded stage bump (INC-005).
@@ -258,9 +327,13 @@ func (s *IncidentStore) GetDetail(ctx context.Context, tenantID, incidentID stri
 	}
 	d := &IncidentDetail{Incident: *in}
 	rows, err := s.pool.Query(ctx, `
-		SELECT a.alert_instance_id::text, ia.relation_type, i.name, i.severity, i.monitor_state, i.starts_at
+		SELECT ia.alert_instance_id::text, ia.relation_type, i.name, i.severity, i.monitor_state, i.starts_at,
+		       d.rule_version, d.decided_by, d.decided_at, d.evidence::text, d.reason
 		FROM incident_alerts ia
 		JOIN alert_instances i ON i.id = ia.alert_instance_id AND i.tenant_id = ia.tenant_id
+		LEFT JOIN correlation_decisions d
+		  ON d.tenant_id = ia.tenant_id AND d.incident_id = ia.incident_id
+		 AND d.alert_instance_id = ia.alert_instance_id AND d.decision='merged'
 		WHERE ia.tenant_id=$1 AND ia.incident_id=$2
 		ORDER BY i.starts_at`, tenantID, incidentID)
 	if err != nil {
@@ -268,9 +341,32 @@ func (s *IncidentStore) GetDetail(ctx context.Context, tenantID, incidentID stri
 	}
 	for rows.Next() {
 		var la LinkedAlert
-		if err := rows.Scan(&la.InstanceID, &la.RelationType, &la.Name, &la.Severity, &la.State, &la.StartedAt); err != nil {
+		var ruleVersion, decidedBy, reason, evidenceRaw *string
+		var decidedAt *time.Time
+		if err := rows.Scan(&la.InstanceID, &la.RelationType, &la.Name, &la.Severity, &la.State, &la.StartedAt,
+			&ruleVersion, &decidedBy, &decidedAt, &evidenceRaw, &reason); err != nil {
 			rows.Close()
 			return nil, err
+		}
+		if ruleVersion != nil {
+			la.RuleVersion = *ruleVersion
+		}
+		if decidedBy != nil {
+			la.DecidedBy = *decidedBy
+		}
+		if decidedAt != nil {
+			la.DecidedAt = decidedAt
+		}
+		if reason != nil {
+			la.Reason = *reason
+		}
+		if evidenceRaw != nil && *evidenceRaw != "" {
+			var evs []correlation.Evidence
+			if err := json.Unmarshal([]byte(*evidenceRaw), &evs); err == nil {
+				for _, e := range evs {
+					la.Evidence = append(la.Evidence, e.Kind+":"+e.Value)
+				}
+			}
 		}
 		d.LinkedAlerts = append(d.LinkedAlerts, la)
 	}

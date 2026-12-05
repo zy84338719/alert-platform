@@ -25,6 +25,11 @@ import (
 	"time"
 )
 
+// RuleVersion stamps every auto correlation decision row: bump it whenever the
+// graph rules change, so a stored decision stays explainable by the rules of
+// its time (part of the replayability contract).
+const RuleVersion = "p12-001/v1"
+
 // Node is one firing alert with its label set (graph input).
 type Node struct {
 	Alert

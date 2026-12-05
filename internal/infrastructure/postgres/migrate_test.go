@@ -49,6 +49,7 @@ var wantTables = []string{
 	"edge_uplink_credentials",  // 0010 (P8-P0-02 Edge 上行身份)
 	"transition_archive_queue", // 0014 (P10 归档队列)
 	"component_leases",         // 0014 (P10 单写者租约)
+	"correlation_decisions",    // 0017 (P12-003 关联决策台账)
 }
 
 func absMigrations(t *testing.T) string {
@@ -88,16 +89,16 @@ func TestMigrateUpTwiceNoError(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first Up on clean database: %v", err)
 	}
-	if v1 != 16 {
-		t.Fatalf("version after first Up = %d, want 16 (0001..0016: AUD-008 escalation stage unique)", v1)
+	if v1 != 17 {
+		t.Fatalf("version after first Up = %d, want 17 (0001..0017: P12-003 correlation decisions)", v1)
 	}
 
 	v2, err := Up(dsn, dir)
 	if err != nil {
 		t.Fatalf("second Up must not error (idempotent no-op): %v", err)
 	}
-	if v2 != 16 {
-		t.Fatalf("version after second Up = %d, want 16", v2)
+	if v2 != 17 {
+		t.Fatalf("version after second Up = %d, want 17", v2)
 	}
 
 	// SQL-level idempotency: execute the whole file again, bypassing the
@@ -131,6 +132,7 @@ func TestMigrateUpTwiceNoError(t *testing.T) {
 		"0014_archive_queue.up.sql",
 		"0015_shadow_audit_unique.up.sql",
 		"0016_escalation_stage_unique.up.sql",
+		"0017_correlation_decisions.up.sql",
 	} {
 		b, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil {

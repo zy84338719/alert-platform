@@ -82,25 +82,26 @@ func (s *Service) Acknowledge(ctx context.Context, tenantID, incidentID, actor, 
 	return s.store.Acknowledge(ctx, tenantID, incidentID, actor, idempotencyKey, expectedVersion)
 }
 
-// Link/Unlink are the manual correlation operations (INC-001): reversible,
-// audited by the caller, and version-guarded.
+// Link/Unlink are the manual correlation operations (INC-001, P12-003):
+// reversible, audited, version-guarded; the operator's reason is recorded.
 type LinkStore interface {
-	LinkAlert(ctx context.Context, tenantID string, incidentID string, instanceID string, actor string, expectedIncidentVersion int64) (newVersion int64, err error)
-	UnlinkAlert(ctx context.Context, tenantID string, incidentID string, instanceID string, actor string) error
+	LinkAlert(ctx context.Context, tenantID string, incidentID string, instanceID string, actor string, reason string, expectedIncidentVersion int64) (newVersion int64, err error)
+	UnlinkAlert(ctx context.Context, tenantID string, incidentID string, instanceID string, actor string, reason string) error
 }
 
 // Link ties one alert instance to an incident under an optimistic version
 // check; relinking after an unlink is explicitly allowed (reversible).
-func (s *Service) LinkAlert(ctx context.Context, store LinkStore, tenantID, incidentID, instanceID, actor string, expectedVersion int64) (int64, error) {
+func (s *Service) LinkAlert(ctx context.Context, store LinkStore, tenantID, incidentID, instanceID, actor, reason string, expectedVersion int64) (int64, error) {
 	if _, err := s.Get(ctx, tenantID, incidentID); err != nil {
 		return 0, err
 	}
-	return store.LinkAlert(ctx, tenantID, incidentID, instanceID, actor, expectedVersion)
+	return store.LinkAlert(ctx, tenantID, incidentID, instanceID, actor, reason, expectedVersion)
 }
 
-// Unlink removes a manual link (derived_1to1 rows cannot be unlinked).
-func (s *Service) UnlinkAlert(ctx context.Context, store LinkStore, tenantID, incidentID, instanceID, actor string) error {
-	return store.UnlinkAlert(ctx, tenantID, incidentID, instanceID, actor)
+// Unlink removes a manual or auto_correlated link (derived_1to1 rows cannot be
+// unlinked). Splitting an auto link restores the alert's original incident.
+func (s *Service) UnlinkAlert(ctx context.Context, store LinkStore, tenantID, incidentID, instanceID, actor, reason string) error {
+	return store.UnlinkAlert(ctx, tenantID, incidentID, instanceID, actor, reason)
 }
 
 // DetailStore provides the workbench view (INC-003).
@@ -123,6 +124,12 @@ type LinkedAlertView struct {
 	Severity     string
 	State        string
 	StartedAt    time.Time
+	// P12-003 decision provenance (empty for the derived_1to1 self link).
+	Evidence    []string
+	RuleVersion string
+	DecidedBy   string
+	DecidedAt   *time.Time
+	Reason      string
 }
 
 // EscalationView is one ladder record.

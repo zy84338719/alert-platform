@@ -158,9 +158,15 @@ func GetIncidentDetail(ctx context.Context, c *app.RequestContext) {
 		if !la.StartedAt.IsZero() {
 			started = timestamppb.New(la.StartedAt)
 		}
+		var decided *timestamppb.Timestamp
+		if la.DecidedAt != nil {
+			decided = timestamppb.New(*la.DecidedAt)
+		}
 		out.LinkedAlerts = append(out.LinkedAlerts, &v1.LinkedAlert{
 			InstanceId: la.InstanceID, RelationType: la.RelationType, Name: la.Name,
 			Severity: la.Severity, MonitorState: la.State, StartedAt: started,
+			Evidence: la.Evidence, RuleVersion: la.RuleVersion,
+			DecidedBy: la.DecidedBy, DecidedAt: decided, Reason: la.Reason,
 		})
 	}
 	for _, e := range d.Escalations {
@@ -185,7 +191,7 @@ func LinkAlert(ctx context.Context, c *app.RequestContext) {
 	if !ok {
 		return
 	}
-	version, err := IncidentSvc.LinkAlert(ctx, LinkStore, id.TenantID, c.Param("incident_id"), c.Param("instance_id"), id.ActorID, int64(req.GetExpectedVersion()))
+	version, err := IncidentSvc.LinkAlert(ctx, LinkStore, id.TenantID, c.Param("incident_id"), c.Param("instance_id"), id.ActorID, req.GetReason(), int64(req.GetExpectedVersion()))
 	if failOn(ctx, c, err, incident.ErrVersionConflict, 40901, "expected_version conflict") ||
 		failOn(ctx, c, err, incident.ErrNotFound, 40401, "incident or alert not found") {
 		return
@@ -195,7 +201,7 @@ func LinkAlert(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 	audit(ctx, id.TenantID, id.ActorID, "incident.link_alert", "incident", req.GetIncidentId(),
-		map[string]any{"instance_id": req.GetInstanceId()})
+		map[string]any{"instance_id": req.GetInstanceId(), "reason": req.GetReason()})
 	c.JSON(consts.StatusOK, &v1.LinkAlertResponse{Version: uint64(version)})
 }
 
@@ -213,12 +219,12 @@ func UnlinkAlert(ctx context.Context, c *app.RequestContext) {
 	if !ok {
 		return
 	}
-	if err := IncidentSvc.UnlinkAlert(ctx, LinkStore, id.TenantID, c.Param("incident_id"), c.Param("instance_id"), id.ActorID); err != nil {
+	if err := IncidentSvc.UnlinkAlert(ctx, LinkStore, id.TenantID, c.Param("incident_id"), c.Param("instance_id"), id.ActorID, req.GetReason()); err != nil {
 		failBadRequest(ctx, c, err)
 		return
 	}
 	audit(ctx, id.TenantID, id.ActorID, "incident.unlink_alert", "incident", req.GetIncidentId(),
-		map[string]any{"instance_id": req.GetInstanceId()})
+		map[string]any{"instance_id": req.GetInstanceId(), "reason": req.GetReason()})
 	c.JSON(consts.StatusOK, &v1.UnlinkAlertResponse{})
 }
 

@@ -102,6 +102,13 @@ incidents=$(psql_q "SELECT count(DISTINCT ia.incident_id) FROM incident_alerts i
   JOIN alert_instances i ON i.id=ia.alert_instance_id
   WHERE i.entity_uid IN ('host-1','cid-1')")
 [ "$incidents" = "1" ] || fail "distinct incidents=$incidents, want 1"
+# P12-003: the merge must persist a decision row with graph evidence.
+decisions=$(psql_q "SELECT count(*) FROM correlation_decisions WHERE decision='merged'")
+[ "$decisions" = "1" ] || fail "correlation_decisions merged rows=$decisions, want 1"
+dec_evidence=$(psql_q "SELECT evidence::text FROM correlation_decisions WHERE decision='merged' LIMIT 1")
+echo "$dec_evidence" | grep -q "host:host-1" || fail "decision evidence missing host token: $dec_evidence"
+dec_rule=$(psql_q "SELECT rule_version FROM correlation_decisions WHERE decision='merged' LIMIT 1")
+[ "$dec_rule" = "p12-001/v1" ] || fail "decision rule_version=$dec_rule, want p12-001/v1"
 evidence=$(psql_q "SELECT details::text FROM audit_logs WHERE operation='incident.auto_correlate' ORDER BY created_at DESC LIMIT 1")
 echo "    round 1: incidents=$incidents auto_links=1"
 echo "    evidence: $evidence"

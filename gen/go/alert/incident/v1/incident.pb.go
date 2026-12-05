@@ -499,13 +499,21 @@ func (x *GetIncidentResponse) GetIncident() *Incident {
 }
 
 type LinkedAlert struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	InstanceId    string                 `protobuf:"bytes,1,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
-	RelationType  string                 `protobuf:"bytes,2,opt,name=relation_type,json=relationType,proto3" json:"relation_type,omitempty"` // derived_1to1 | manual | auto_correlated
-	Name          string                 `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
-	Severity      string                 `protobuf:"bytes,4,opt,name=severity,proto3" json:"severity,omitempty"`
-	MonitorState  string                 `protobuf:"bytes,5,opt,name=monitor_state,json=monitorState,proto3" json:"monitor_state,omitempty"`
-	StartedAt     *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=started_at,json=startedAt,proto3" json:"started_at,omitempty"`
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	InstanceId   string                 `protobuf:"bytes,1,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
+	RelationType string                 `protobuf:"bytes,2,opt,name=relation_type,json=relationType,proto3" json:"relation_type,omitempty"` // derived_1to1 | manual | auto_correlated
+	Name         string                 `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	Severity     string                 `protobuf:"bytes,4,opt,name=severity,proto3" json:"severity,omitempty"`
+	MonitorState string                 `protobuf:"bytes,5,opt,name=monitor_state,json=monitorState,proto3" json:"monitor_state,omitempty"`
+	StartedAt    *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=started_at,json=startedAt,proto3" json:"started_at,omitempty"`
+	// P12-003 correlation decision provenance: auto links carry the graph
+	// evidence tokens and the rule version that produced them; manual links
+	// carry the operator (+ reason). Absent for the derived_1to1 self link.
+	Evidence      []string               `protobuf:"bytes,7,rep,name=evidence,proto3" json:"evidence,omitempty"`
+	RuleVersion   string                 `protobuf:"bytes,8,opt,name=rule_version,json=ruleVersion,proto3" json:"rule_version,omitempty"`
+	DecidedBy     string                 `protobuf:"bytes,9,opt,name=decided_by,json=decidedBy,proto3" json:"decided_by,omitempty"`
+	DecidedAt     *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=decided_at,json=decidedAt,proto3" json:"decided_at,omitempty"`
+	Reason        string                 `protobuf:"bytes,11,opt,name=reason,proto3" json:"reason,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -580,6 +588,41 @@ func (x *LinkedAlert) GetStartedAt() *timestamppb.Timestamp {
 		return x.StartedAt
 	}
 	return nil
+}
+
+func (x *LinkedAlert) GetEvidence() []string {
+	if x != nil {
+		return x.Evidence
+	}
+	return nil
+}
+
+func (x *LinkedAlert) GetRuleVersion() string {
+	if x != nil {
+		return x.RuleVersion
+	}
+	return ""
+}
+
+func (x *LinkedAlert) GetDecidedBy() string {
+	if x != nil {
+		return x.DecidedBy
+	}
+	return ""
+}
+
+func (x *LinkedAlert) GetDecidedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.DecidedAt
+	}
+	return nil
+}
+
+func (x *LinkedAlert) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
 }
 
 type EscalationRecord struct {
@@ -751,6 +794,7 @@ type LinkAlertRequest struct {
 	IncidentId      string                 `protobuf:"bytes,1,opt,name=incident_id,json=incidentId,proto3" json:"incident_id,omitempty"`
 	InstanceId      string                 `protobuf:"bytes,2,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
 	ExpectedVersion uint64                 `protobuf:"varint,3,opt,name=expected_version,json=expectedVersion,proto3" json:"expected_version,omitempty"`
+	Reason          string                 `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"` // optional operator reason, kept in audit + decision row
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -806,6 +850,13 @@ func (x *LinkAlertRequest) GetExpectedVersion() uint64 {
 	return 0
 }
 
+func (x *LinkAlertRequest) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
 type LinkAlertResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Version       uint64                 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
@@ -854,6 +905,7 @@ type UnlinkAlertRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	IncidentId    string                 `protobuf:"bytes,1,opt,name=incident_id,json=incidentId,proto3" json:"incident_id,omitempty"`
 	InstanceId    string                 `protobuf:"bytes,2,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
+	Reason        string                 `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"` // optional split reason; an auto link restores the original incident
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -898,6 +950,13 @@ func (x *UnlinkAlertRequest) GetIncidentId() string {
 func (x *UnlinkAlertRequest) GetInstanceId() string {
 	if x != nil {
 		return x.InstanceId
+	}
+	return ""
+}
+
+func (x *UnlinkAlertRequest) GetReason() string {
+	if x != nil {
+		return x.Reason
 	}
 	return ""
 }
@@ -987,7 +1046,7 @@ const file_alert_incident_v1_incident_proto_rawDesc = "" +
 	"\vincident_id\x18\x01 \x01(\tB\x0fһ\x18\vincident_idR\n" +
 	"incidentId\"N\n" +
 	"\x13GetIncidentResponse\x127\n" +
-	"\bincident\x18\x01 \x01(\v2\x1b.alert.incident.v1.IncidentR\bincident\"\xe3\x01\n" +
+	"\bincident\x18\x01 \x01(\v2\x1b.alert.incident.v1.IncidentR\bincident\"\x94\x03\n" +
 	"\vLinkedAlert\x12\x1f\n" +
 	"\vinstance_id\x18\x01 \x01(\tR\n" +
 	"instanceId\x12#\n" +
@@ -996,7 +1055,15 @@ const file_alert_incident_v1_incident_proto_rawDesc = "" +
 	"\bseverity\x18\x04 \x01(\tR\bseverity\x12#\n" +
 	"\rmonitor_state\x18\x05 \x01(\tR\fmonitorState\x129\n" +
 	"\n" +
-	"started_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tstartedAt\"\x8c\x01\n" +
+	"started_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tstartedAt\x12\x1a\n" +
+	"\bevidence\x18\a \x03(\tR\bevidence\x12!\n" +
+	"\frule_version\x18\b \x01(\tR\vruleVersion\x12\x1d\n" +
+	"\n" +
+	"decided_by\x18\t \x01(\tR\tdecidedBy\x129\n" +
+	"\n" +
+	"decided_at\x18\n" +
+	" \x01(\v2\x1a.google.protobuf.TimestampR\tdecidedAt\x12\x16\n" +
+	"\x06reason\x18\v \x01(\tR\x06reason\"\x8c\x01\n" +
 	"\x10EscalationRecord\x12\x14\n" +
 	"\x05stage\x18\x01 \x01(\x05R\x05stage\x12%\n" +
 	"\x0epolicy_version\x18\x02 \x01(\x03R\rpolicyVersion\x12;\n" +
@@ -1008,20 +1075,22 @@ const file_alert_incident_v1_incident_proto_rawDesc = "" +
 	"\x19GetIncidentDetailResponse\x127\n" +
 	"\bincident\x18\x01 \x01(\v2\x1b.alert.incident.v1.IncidentR\bincident\x12C\n" +
 	"\rlinked_alerts\x18\x02 \x03(\v2\x1e.alert.incident.v1.LinkedAlertR\flinkedAlerts\x12E\n" +
-	"\vescalations\x18\x03 \x03(\v2#.alert.incident.v1.EscalationRecordR\vescalations\"\x90\x01\n" +
+	"\vescalations\x18\x03 \x03(\v2#.alert.incident.v1.EscalationRecordR\vescalations\"\xa8\x01\n" +
 	"\x10LinkAlertRequest\x120\n" +
 	"\vincident_id\x18\x01 \x01(\tB\x0fһ\x18\vincident_idR\n" +
 	"incidentId\x12\x1f\n" +
 	"\vinstance_id\x18\x02 \x01(\tR\n" +
 	"instanceId\x12)\n" +
-	"\x10expected_version\x18\x03 \x01(\x04R\x0fexpectedVersion\"-\n" +
+	"\x10expected_version\x18\x03 \x01(\x04R\x0fexpectedVersion\x12\x16\n" +
+	"\x06reason\x18\x04 \x01(\tR\x06reason\"-\n" +
 	"\x11LinkAlertResponse\x12\x18\n" +
-	"\aversion\x18\x01 \x01(\x04R\aversion\"g\n" +
+	"\aversion\x18\x01 \x01(\x04R\aversion\"\x7f\n" +
 	"\x12UnlinkAlertRequest\x120\n" +
 	"\vincident_id\x18\x01 \x01(\tB\x0fһ\x18\vincident_idR\n" +
 	"incidentId\x12\x1f\n" +
 	"\vinstance_id\x18\x02 \x01(\tR\n" +
-	"instanceId\"/\n" +
+	"instanceId\x12\x16\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\"/\n" +
 	"\x13UnlinkAlertResponse\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\x04R\aversion*\xa8\x01\n" +
 	"\x0eIncidentStatus\x12\x1f\n" +
@@ -1079,27 +1148,28 @@ var file_alert_incident_v1_incident_proto_depIdxs = []int32{
 	1,  // 4: alert.incident.v1.ListIncidentsResponse.incidents:type_name -> alert.incident.v1.Incident
 	1,  // 5: alert.incident.v1.GetIncidentResponse.incident:type_name -> alert.incident.v1.Incident
 	16, // 6: alert.incident.v1.LinkedAlert.started_at:type_name -> google.protobuf.Timestamp
-	16, // 7: alert.incident.v1.EscalationRecord.notified_at:type_name -> google.protobuf.Timestamp
-	1,  // 8: alert.incident.v1.GetIncidentDetailResponse.incident:type_name -> alert.incident.v1.Incident
-	8,  // 9: alert.incident.v1.GetIncidentDetailResponse.linked_alerts:type_name -> alert.incident.v1.LinkedAlert
-	9,  // 10: alert.incident.v1.GetIncidentDetailResponse.escalations:type_name -> alert.incident.v1.EscalationRecord
-	2,  // 11: alert.incident.v1.IncidentService.AcknowledgeIncident:input_type -> alert.incident.v1.AcknowledgeIncidentRequest
-	4,  // 12: alert.incident.v1.IncidentService.ListIncidents:input_type -> alert.incident.v1.ListIncidentsRequest
-	6,  // 13: alert.incident.v1.IncidentService.GetIncident:input_type -> alert.incident.v1.GetIncidentRequest
-	10, // 14: alert.incident.v1.IncidentService.GetIncidentDetail:input_type -> alert.incident.v1.GetIncidentDetailRequest
-	12, // 15: alert.incident.v1.IncidentService.LinkAlert:input_type -> alert.incident.v1.LinkAlertRequest
-	14, // 16: alert.incident.v1.IncidentService.UnlinkAlert:input_type -> alert.incident.v1.UnlinkAlertRequest
-	3,  // 17: alert.incident.v1.IncidentService.AcknowledgeIncident:output_type -> alert.incident.v1.AcknowledgeIncidentResponse
-	5,  // 18: alert.incident.v1.IncidentService.ListIncidents:output_type -> alert.incident.v1.ListIncidentsResponse
-	7,  // 19: alert.incident.v1.IncidentService.GetIncident:output_type -> alert.incident.v1.GetIncidentResponse
-	11, // 20: alert.incident.v1.IncidentService.GetIncidentDetail:output_type -> alert.incident.v1.GetIncidentDetailResponse
-	13, // 21: alert.incident.v1.IncidentService.LinkAlert:output_type -> alert.incident.v1.LinkAlertResponse
-	15, // 22: alert.incident.v1.IncidentService.UnlinkAlert:output_type -> alert.incident.v1.UnlinkAlertResponse
-	17, // [17:23] is the sub-list for method output_type
-	11, // [11:17] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	16, // 7: alert.incident.v1.LinkedAlert.decided_at:type_name -> google.protobuf.Timestamp
+	16, // 8: alert.incident.v1.EscalationRecord.notified_at:type_name -> google.protobuf.Timestamp
+	1,  // 9: alert.incident.v1.GetIncidentDetailResponse.incident:type_name -> alert.incident.v1.Incident
+	8,  // 10: alert.incident.v1.GetIncidentDetailResponse.linked_alerts:type_name -> alert.incident.v1.LinkedAlert
+	9,  // 11: alert.incident.v1.GetIncidentDetailResponse.escalations:type_name -> alert.incident.v1.EscalationRecord
+	2,  // 12: alert.incident.v1.IncidentService.AcknowledgeIncident:input_type -> alert.incident.v1.AcknowledgeIncidentRequest
+	4,  // 13: alert.incident.v1.IncidentService.ListIncidents:input_type -> alert.incident.v1.ListIncidentsRequest
+	6,  // 14: alert.incident.v1.IncidentService.GetIncident:input_type -> alert.incident.v1.GetIncidentRequest
+	10, // 15: alert.incident.v1.IncidentService.GetIncidentDetail:input_type -> alert.incident.v1.GetIncidentDetailRequest
+	12, // 16: alert.incident.v1.IncidentService.LinkAlert:input_type -> alert.incident.v1.LinkAlertRequest
+	14, // 17: alert.incident.v1.IncidentService.UnlinkAlert:input_type -> alert.incident.v1.UnlinkAlertRequest
+	3,  // 18: alert.incident.v1.IncidentService.AcknowledgeIncident:output_type -> alert.incident.v1.AcknowledgeIncidentResponse
+	5,  // 19: alert.incident.v1.IncidentService.ListIncidents:output_type -> alert.incident.v1.ListIncidentsResponse
+	7,  // 20: alert.incident.v1.IncidentService.GetIncident:output_type -> alert.incident.v1.GetIncidentResponse
+	11, // 21: alert.incident.v1.IncidentService.GetIncidentDetail:output_type -> alert.incident.v1.GetIncidentDetailResponse
+	13, // 22: alert.incident.v1.IncidentService.LinkAlert:output_type -> alert.incident.v1.LinkAlertResponse
+	15, // 23: alert.incident.v1.IncidentService.UnlinkAlert:output_type -> alert.incident.v1.UnlinkAlertResponse
+	18, // [18:24] is the sub-list for method output_type
+	12, // [12:18] is the sub-list for method input_type
+	12, // [12:12] is the sub-list for extension type_name
+	12, // [12:12] is the sub-list for extension extendee
+	0,  // [0:12] is the sub-list for field type_name
 }
 
 func init() { file_alert_incident_v1_incident_proto_init() }

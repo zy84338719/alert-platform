@@ -48,6 +48,14 @@ message LinkedAlert {
   string severity = 4;
   string monitor_state = 5;
   google.protobuf.Timestamp started_at = 6;
+  // P12-003 correlation decision provenance: auto links carry the graph
+  // evidence tokens and the rule version that produced them; manual links
+  // carry the operator (+ reason). Absent for the derived_1to1 self link.
+  repeated string evidence = 7;
+  string rule_version = 8;
+  string decided_by = 9;
+  google.protobuf.Timestamp decided_at = 10;
+  string reason = 11;
 }
 message EscalationRecord {
   int32 stage = 1;
@@ -64,11 +72,13 @@ message LinkAlertRequest {
   string incident_id = 1 [(api.path) = "incident_id"];
   string instance_id = 2;
   uint64 expected_version = 3;
+  string reason = 4;  // optional operator reason, kept in audit + decision row
 }
 message LinkAlertResponse { uint64 version = 1; }
 message UnlinkAlertRequest {
   string incident_id = 1 [(api.path) = "incident_id"];
   string instance_id = 2;
+  string reason = 3;  // optional split reason; an auto link restores the original incident
 }
 message UnlinkAlertResponse { uint64 version = 1; }
 

@@ -1520,15 +1520,27 @@ func (s *Store) FindAnchor(ctx context.Context, cand correlation.Alert) (*correl
 }
 
 // AutoLink correlates an alert into the anchor's incident (relation_type=
-// 'auto_correlated') with the evidence recorded in the audit trail, and
-// RETIRES the alert's own solo 1:1 incident (merge semantics: one incident
-// per correlated blast, not stranding empty shells) (INC-002).
+// 'auto_correlated') with the evidence recorded in the audit trail AND a
+// first-class correlation_decisions row (P12-003: edges + rule version +
+// original incident, so the split is reversible and explainable), and RETIRES
+// the alert's own solo 1:1 incident (merge semantics: one incident per
+// correlated blast, not stranding empty shells) (INC-002).
 func (s *Store) AutoLink(ctx context.Context, tenantID, incidentID, instanceID string, evidence []correlation.Evidence) error {
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	// The alert's own solo incident — kept on the decision row so an unlink can
+	// split the alert back to where it came from.
+	var originalIncident string
+	err = tx.QueryRow(ctx, `
+		SELECT incident_id::text FROM incident_alerts
+		WHERE tenant_id=$1 AND alert_instance_id=$2 AND relation_type='derived_1to1'`,
+		tenantID, instanceID).Scan(&originalIncident)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `
 		DELETE FROM incident_alerts WHERE tenant_id=$1 AND alert_instance_id=$2 AND relation_type='derived_1to1'`,
 		tenantID, instanceID); err != nil {
@@ -1546,6 +1558,17 @@ func (s *Store) AutoLink(ctx context.Context, tenantID, incidentID, instanceID s
 		ON CONFLICT (incident_id, alert_instance_id) DO NOTHING`,
 		tenantID, incidentID, instanceID); err != nil {
 		return err
+	}
+	rawEvidence, _ := json.Marshal(evidence)
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO correlation_decisions
+			(id, tenant_id, incident_id, alert_instance_id, original_incident_id,
+			 relation_type, rule_version, evidence, decided_by)
+		VALUES ($1,$2,$3,$4,NULLIF($5,'')::uuid,'auto_correlated',$6,$7::jsonb,'system')
+		ON CONFLICT (incident_id, alert_instance_id) WHERE decision='merged' DO NOTHING`,
+		uuid.NewString(), tenantID, incidentID, instanceID, originalIncident,
+		correlation.RuleVersion, rawEvidence); err != nil {
+		return fmt.Errorf("insert correlation decision: %w", err)
 	}
 	if err := writeAuditTx(ctx, tx, tenantID, "system", "incident.auto_correlate", "incident", incidentID,
 		map[string]any{"evidence": evidence, "instance_id": instanceID}); err != nil {
@@ -1747,7 +1770,16 @@ func (s *Store) CorrelateOnce(ctx context.Context) (int, error) {
 		if err != nil {
 			return merged, err
 		}
+		suppressed, err := s.unlinkedPairs(ctx, tenant)
+		if err != nil {
+			return merged, err
+		}
 		for _, op := range correlation.Plan(nodes) {
+			// A human split wins over the graph forever: never auto-re-merge an
+			// alert into an incident an operator explicitly unlinked it from.
+			if suppressed[op.AnchorIncident+"|"+op.InstanceID] {
+				continue
+			}
 			if err := s.AutoLink(ctx, tenant, op.AnchorIncident, op.InstanceID, op.Evidence); err != nil {
 				return merged, err
 			}
@@ -1755,6 +1787,29 @@ func (s *Store) CorrelateOnce(ctx context.Context) (int, error) {
 		}
 	}
 	return merged, nil
+}
+
+// unlinkedPairs returns the (incident|instance) pairs a human explicitly split
+// (decision='unlinked'). Auto correlation must never resurrect them — the
+// operator's judgement outranks the deterministic graph (P12-003).
+func (s *Store) unlinkedPairs(ctx context.Context, tenantID string) (map[string]bool, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT incident_id::text || '|' || alert_instance_id::text
+		FROM correlation_decisions
+		WHERE tenant_id=$1 AND decision='unlinked'`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var pair string
+		if err := rows.Scan(&pair); err != nil {
+			return nil, err
+		}
+		out[pair] = true
+	}
+	return out, rows.Err()
 }
 
 // CountPendingNotifyTasks reports the current-era pending/retry depth
