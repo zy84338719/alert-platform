@@ -95,6 +95,20 @@ func NewService(store Store) *Service { return &Service{store: store} }
 
 // TokenHash is the one-way form persisted for credentials. Plaintext tokens
 // exist only in the Create response and in the caller's secret store.
+//
+// Format contract: RAW sha256 of the UTF-8 token bytes, lowercase hex — no
+// salt, no domain prefix. It is pinned by credential.TestHashContract because
+// docs/12 registers edge uplink credentials with SQL that recomputes the same
+// value, and Edge-local edge-sources.json plus the drill fixtures do so in
+// Python; changing the format silently invalidates every stored credential.
+//
+// Unsalted is deliberate here: tokens are minted with 192 bits of crypto/rand
+// entropy (newToken), so offline recovery from a leaked hash is infeasible.
+// Per-row salt is also structurally impossible for these tables — lookup is
+// BY hash (the bearer carries no id, idx_*_token serves the auth hot path), so
+// a random per-row salt would turn every authentication into a table scan.
+// If operator-chosen (low-entropy) tokens ever become a supported input,
+// escalate to an HMAC pepper held outside the database — not to a column salt.
 func TokenHash(token string) string {
 	return credential.Hash(token)
 }

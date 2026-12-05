@@ -1310,3 +1310,28 @@ P9-CH-01 ClickHouse 归档（INC-007 联动）、P9-INT-01 真实集成（BLOCKE
   首轮失败为并行测试的 testcontainers 资源争抢，非代码问题）。其后仅删除 lint 报告的两个
   未用包装函数（edgegw.bearer / lease_store.seconds，零引用，go vet 全量含测试 exit 0），
   build/lint/manifest/validate-package 复跑通过。Owner 确认后随本条目同一提交推送 main。
+
+---
+
+## 2026-12-05 · R33：R32 遗留项关闭 —— sourcereg token 哈希（结论：不改哈希；锁契约 + 补运营熵引导）
+
+- **复核结论（不改代码）**：`newToken()` 以 `aps_` + 24 字节 `crypto/rand`（192 位熵）
+  铸造 token，哈希泄露不可离线恢复，「DB 泄露即可离线碰撞」的前提不成立；且认证是
+  **按哈希反查**（bearer 不带 id，走 `idx_*_token` 索引），逐行随机盐会把热路径退化成
+  全表扫描，架构上不可行。服务端 pepper/HMAC 是唯一兼顾索引查找与抗离线校验的升级
+  路径，但需外置密钥 + 双读期——仅当未来支持**运营自选低熵 token** 时才需要，触发
+  条件已写进 `sourcereg.TokenHash` 注释。
+- **契约锁定（新增 2 个测试）**：`credential.TestHashContract`（教科书向量
+  sha256("abc") + `aps_` 形态向量 + 与 stdlib 交叉校验）与
+  `sourcereg.TestTokenHashContract`——钉死「token 的 UTF-8 字节纯 sha256、小写 hex、
+  无盐无前缀」。该口径同时被 docs/12 的登记 SQL、Edge 本地 `edge-sources.json` 与
+  drill 脚本的 python `hashlib` 复算依赖；将来若改口径，测试先红，强制走「迁移+双读」
+  而不是静默改代码。
+- **运营侧加固（docs/12 §Edge 上传凭证）**：补 token 生成命令（`openssl rand -hex 24`，
+  与代码熵一致）；登记 SQL 改为使用预先算好的 `token_hash`，不再在 SQL 里内联
+  `sha256('aps_...')`（原占位符 `aps_the_plaintext_token` 易被当真、且诱导低熵）；
+  显式声明哈希口径受测试锁定。初稿命令中 `sys.argv[1]` 配管道取值错误，已改为 argv
+  传参（避免 shell 追加换行污染哈希）。
+- **验证**：`go test ./internal/domain/credential/ ./internal/application/sourcereg/`、
+  `make lint`（0 issues）、`go build ./...`、`make manifest`（374→376）、
+  `make validate-package`。纯注释/测试/文档改动，生产代码零行为变化；完整门禁随 CI。

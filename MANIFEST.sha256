@@ -80,7 +80,7 @@ d15f46bbbdf19d544c4981951c10cb50fa49b1c5785fedfa2635d15d67078165  ./docs/03-事�
 77cb7a4c46479378c1b23ea33df3f1c3d8b4b44d3059393d16b0b02029924b66  ./docs/09-测试与验收.md
 eba3c05b0d05dcf7e24c54cc0d37dfa053a8520afd8111842567789e52c2ab93  ./docs/10-研发排期与里程碑.md
 d05eeff7a83a651721a292783ca7eb28c76f262e8c8df5755f00af1439c118f9  ./docs/11-API事件与错误语义.md
-664e196f5dae4a2c1a0df10fb87592804b4a001f94576c774538f7f18d42c71a  ./docs/12-环境搭建与发布操作.md
+ebf7ac0b5deec4bcd13bedbfe54c02ab9349b70759caad96779bb147b92ad144  ./docs/12-环境搭建与发布操作.md
 1484148067a483cba7433bdf99c983dab99bdace9ef133f97ef5fe21de81fc9d  ./docs/13-分阶段任务验收标准.md
 2ac5c98afce03af6a8047939e53d4dd6580bceb765384ff366ff772b8a3e3d5d  ./docs/adr/ADR-001-架构与模块划分.md
 a08dd6a78703743a330036a599d0bf1d56864808b3e64de30fbf4e79e9482dc0  ./docs/adr/ADR-002-权威状态与恢复语义.md
@@ -214,7 +214,8 @@ c829eff91685ed4566ed024f6a9014b51b497a370721aa5cc447846d9a5610c0  ./internal/app
 5b823978976e01884b5e8f9fcac65647adb7b52b468805cf982ebadf8388b047  ./internal/application/routing/service.go
 b7db0d65a8afe9808c75726a180d55b42607e9633552c9e1fc9138ee69d2640a  ./internal/application/sourcereg/cache.go
 a33591867db81f14f5abc9187977c27dca50436d98db0f24f0238b44aac7d277  ./internal/application/sourcereg/cache_test.go
-4feff7d2c1bb8bd800c99578774a6e98d4e1b00bb27ab37362d5aa10943ca3d8  ./internal/application/sourcereg/service.go
+cff0b2692f168861485d113d65605b524517eed3b59a923da5801cd7c601ae35  ./internal/application/sourcereg/service.go
+1a549a35e1f530ab2186b6eb4486e53f009c9a1b6aa54442f32194d8d32ef745  ./internal/application/sourcereg/service_test.go
 4c6cf3a95b4e7f012cabf620823589c0d15a458c9ee7e01bc215e43c9ea69019  ./internal/application/telemetry/service.go
 8893dc45d397f5d172bdaa97a6acf50cc98d649bdf64751d6f6474fa0fc8d411  ./internal/application/telemetry/service_test.go
 8421a31f3afaabfe4178cf3b89df1e879b233e4dd604e93c95fd1fc70dd20ebf  ./internal/application/worker/leasedloop.go
@@ -228,6 +229,7 @@ b6977eee3f66e9af3468beece942866583e8388f339a70dbcb91a00adfd59e65  ./internal/dom
 2eb6dd2025518a564e523d089c061822ff090b74f18ceb0686b40c14014cd91b  ./internal/domain/alert/state_test.go
 23dfb0e313270730207bff8e5cb77b95b0d32a73e4daa8a63360c1575653cc69  ./internal/domain/apperr/apperr.go
 878e4963dea430d9d29d8a261322ba2bd95f93f62fafdd21851988a994181252  ./internal/domain/credential/hash.go
+8bb4e56f2bf3b2ef791d1cffa4cfe0a927edbd112ad959e82385c9dcd64adf86  ./internal/domain/credential/hash_test.go
 75153592a52ccafbaa7a36a5858dcd005b83baf96191bff6aae94e8c7afcf829  ./internal/domain/doc.go
 0396fef5d03dde1d48b175888ba31a4b962cf336824d0e5e1d629a6941536aee  ./internal/infrastructure/channel/channel.go
 cb508a807316b1c7bec6d4a289a20a16c661c04393620d66e9e48d96ce642929  ./internal/infrastructure/channel/channel_test.go
@@ -316,7 +318,7 @@ f3a2c239a632148d5ab8f503e6903f91296203c2b51d8447c8f7c564e435343e  ./migrations/0
 9bd9fb44f960b0efe15a8eb68bd04992b09cea7df96bc8bb0dfdb0749908ab56  ./migrations/0015_shadow_audit_unique.up.sql
 81d76974f6b3ce0d480ab9078454b61f8f9d853f33a7b7b9259a70538439840b  ./migrations/0016_escalation_stage_unique.down.sql
 d88b7602a4a192ce5b72bc9fe754ea19d79545e35d772c0a079dc571f6bc3330  ./migrations/0016_escalation_stage_unique.up.sql
-e1acf6ce7cf6ad69181d2f16f51a95a741257ebccd8ca010c86280b72b042e3a  ./planning/DEVELOPMENT_LOG.md
+7edc6e66a605ff3a39b56494ddf020663e65ad7941b88507c47686c166e218c3  ./planning/DEVELOPMENT_LOG.md
 97d2cdb288b1a12f2a3502e5f1856a649ffcddad6ff7f4c9dffddda8d11fc579  ./planning/P0-评审纪要-2026-11-13.md
 f5d479698adb00a8b39e65993a964d411db432456ea12a1b46953b0e39ed35c9  ./planning/P10-P13-Production-Roadmap-2026-11-17.md
 49ebcc355985d9b971cb10d46fc07e01444023fcd1787c50a81634d1d9a73ee9  ./planning/P3-v03-评审材料-2026-11-14.md
