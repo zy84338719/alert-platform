@@ -1335,3 +1335,51 @@ P9-CH-01 ClickHouse 归档（INC-007 联动）、P9-INT-01 真实集成（BLOCKE
 - **验证**：`go test ./internal/domain/credential/ ./internal/application/sourcereg/`、
   `make lint`（0 issues）、`go build ./...`、`make manifest`（374→376）、
   `make validate-package`。纯注释/测试/文档改动，生产代码零行为变化；完整门禁随 CI。
+
+---
+
+## 2026-12-05 · R34：P12-001 确定性关联引擎 V2（实体 UID 图谱）交付
+
+- **域逻辑**（`internal/application/correlation/graph.go`）：身份令牌 = 自身 L3
+  （entity_type+uid；node/pod 类附 host/pod 别名）+ 闭集标签键
+  （container_hostname/node/host/hostname→host；pod/pod_uid→pod；
+  workload/deployment/statefulset/daemonset/job/cronjob→workload；
+  service/service_id/service_uid→service），未知标签键永不参与（随机 id 不得误合）。
+  边 = 同 tenant+cluster + 令牌交集 + ±10m 时间窗；连通分量用并查集（父指向较小序，
+  根确定）；锚点 = 分量内最早 StartedAt 的 incident-backed 成员（并列取 instance id）；
+  只移动 solo 1:1 候选，已在共享 incident 的告警永不移动；证据 = 共享令牌 +
+  time_window（排序确定，传递链成员用与更早成员的交集解释）。
+- **持久层**：新增 `Store.CorrelationNodes`（一次查询取回窗口内全部 firing 实例的
+  labels/incident/solo 标记，候选与锚点同批），`CorrelateOnce` 改为批量图规划 →
+  AutoLink；二次扫描幂等（同状态 0 合并）。旧 `FindAnchor`/`UnlinkedFiringAlerts`/
+  `SameTenantL3` 保留为兼容原语（FindAnchor 并列 tie-break 测试仍绿）。
+- **验证**：correlation 单测 7 项全过（闭集令牌、窗口边界含等号、跨租户/跨集群红线、
+  节点+容器 host 共现、传递链、共享 incident 不动、确定性+乱序输入同结果）；PG 集成测试
+  `TestCorrelationGraphHostCooccurrence`（node+container 聚成单一 incident、跨集群隔离、
+  审计证据含 host:host-1 与 time_window、二次扫描 0）；回放脚本
+  `scripts/replay_correlation.sh` 三轮 PASS——同输入重放 receipts=2 状态不变、二次 30s
+  扫描 no-op；既有 PG 相关性/事件测试保持绿。make check 全绿（resident PG/Kafka 加速）。
+- **范围说明**：P12-002（DeepFlow 网络证据边）与 P12-003（证据留存人工解除）未动；
+  Workload/Service 令牌已就绪，等真实厂商字段（ARC-002 联调）填充。
+
+---
+
+## 2026-12-05 · R35：关联能力深度优化（命名空间作用域 / 倒排索引 / 关联合并指标）
+
+- **正确性修复（误合风险）**：标签承载的 pod/workload/service 令牌此前不带作用域，
+  同名工作负载跨 namespace 会被误合。现在按 `namespace`/`ns` 标签作用域化
+  （令牌值形如 `demo/api`）；**未知 namespace 只与同样未知的令牌匹配**（fail-closed，
+  宁可不合也不错合）；自身 entity_uid 令牌不加作用域（平台 UID 契约，非名字）。
+  新增 `TestNamespaceScopedParentTokens`（跨 ns 不合、同 ns 合、已知 vs 未知不合）。
+- **性能**：`Plan` 分组由 O(n²) 两两扫描改为**倒排索引**（token → 节点位置，规范序 +
+  窗口内 break），并把锚点/成员/证据装配抽为 `assemble` 供新旧实现共用。基准
+  （M1，`-benchtime=300ms`，同口径 2000 个全异构告警）：**65.5ms → 1.03ms（约 64×）**；
+  5000 个新实现 **2.30ms**（旧实现二次方外推约 410ms，约两个数量级）；内存
+  0.81MB→1.89MB/op（预计算令牌+索引，换取时间数量级）。新增
+  `TestPlanMatchesPairwiseReference`：100 轮确定性夹具（类型/集群/窗口/ns/标签随机），
+  倒排结果与暴力参考实现**逐字节相同**（`assemble` 共用，分组算法可替换）。
+- **可观测**：新增 `alert_platform_correlation_merged_total`
+  （escalation 包惰性注册，沿用 metricsutil/AlreadyRegistered 容忍），只在 merged>0
+  时累加；`TestCorrelationMergeMetric` 覆盖累加与 no-op 两路径。
+- **验证**：correlation/escalation 单测全过、PG 相关性回归绿、`make lint` 0 issues、
+  `go build` OK、门禁全绿、MANIFEST 重生成。

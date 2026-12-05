@@ -53,6 +53,7 @@ type Service struct {
 
 // NewService builds the scheduler.
 func NewService(store Store, corr Correlator) *Service {
+	registerMetrics()
 	return &Service{store: store, corr: corr, every: EscalateAfter, interval: 30 * time.Second}
 }
 
@@ -91,6 +92,7 @@ func (s *Service) RunOnce(ctx context.Context) {
 		if merged, err := s.corr.CorrelateOnce(ctx); err != nil {
 			logx.CtxError(ctx, "correlation pass failed", logx.ErrKey, err)
 		} else if merged > 0 {
+			mergedTotal.Add(float64(merged))
 			logx.CtxInfo(ctx, "auto-correlated alerts into incidents", "merged", merged)
 		}
 	}

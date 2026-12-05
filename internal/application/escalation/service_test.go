@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 	"time"
+
+	"github.com/prometheus/client_golang/prometheus/testutil"
 )
 
 type fakeStore struct {
@@ -52,5 +54,27 @@ func TestSingleFlightGate(t *testing.T) {
 	owner := run(true)
 	if owner.scans == 0 {
 		t.Fatal("lease owner never scanned")
+	}
+}
+
+// fakeCorrelator returns a fixed merge count (the store.CorrelateOnce shape).
+type fakeCorrelator int
+
+func (f fakeCorrelator) CorrelateOnce(context.Context) (int, error) { return int(f), nil }
+
+// R35: the correlation loop accounts merged alerts (observability input for
+// the governance dashboards).
+func TestCorrelationMergeMetric(t *testing.T) {
+	before := testutil.ToFloat64(mergedTotal)
+	svc := NewService(&fakeStore{}, fakeCorrelator(3))
+	svc.RunOnce(context.Background())
+	if got := testutil.ToFloat64(mergedTotal) - before; got != 3 {
+		t.Fatalf("merged_total delta = %v, want 3", got)
+	}
+	// A zero/error pass must not move the counter.
+	svc = NewService(&fakeStore{}, fakeCorrelator(0))
+	svc.RunOnce(context.Background())
+	if got := testutil.ToFloat64(mergedTotal) - before; got != 3 {
+		t.Fatalf("merged_total delta after no-op pass = %v, want 3", got)
 	}
 }

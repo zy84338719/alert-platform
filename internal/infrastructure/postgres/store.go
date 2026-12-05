@@ -1414,7 +1414,9 @@ func recordUIDHistory(ctx context.Context, tx pgx.Tx, ev *eventv1.AlertEvent) er
 }
 
 // UnlinkedFiringAlerts returns recent firing instances that belong to no
-// incident — the correlation candidates (INC-002 scan input).
+// incident — retained as a standalone INC-002 primitive; CorrelateOnce V2 no
+// longer scans through it (CorrelationNodes loads candidates and anchors in
+// one query for the deterministic graph).
 func (s *Store) UnlinkedFiringAlerts(ctx context.Context, tenantID string, within time.Duration) ([]correlation.Alert, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT i.id::text, i.tenant_id::text, i.cluster_id, i.entity_type, i.entity_uid,
@@ -1443,6 +1445,48 @@ func (s *Store) UnlinkedFiringAlerts(ctx context.Context, tenantID string, withi
 			return nil, err
 		}
 		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// CorrelationNodes returns every firing instance of the tenant inside the
+// window with its label set and current incident, as one graph input for
+// correlation.Plan (P12-001). Solo marks the candidate side (its incident is
+// the solo 1:1 shell); incident-backed alerts are merge anchors. Loading both
+// sides in ONE query keeps the batch deterministic — Plan never re-reads the
+// database between merges.
+func (s *Store) CorrelationNodes(ctx context.Context, tenantID string, within time.Duration) ([]correlation.Node, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT i.id::text, i.tenant_id::text, COALESCE(i.cluster_id,''), COALESCE(i.entity_type,''),
+		       COALESCE(i.entity_uid,''), COALESCE(i.name,''), COALESCE(i.starts_at, i.created_at),
+		       i.labels::text,
+		       COALESCE((SELECT ia.incident_id::text FROM incident_alerts ia
+		                 WHERE ia.alert_instance_id=i.id AND ia.tenant_id=i.tenant_id LIMIT 1), ''),
+		       NOT EXISTS (
+		         SELECT 1 FROM incident_alerts ia
+		         JOIN incident_alerts ib ON ia.incident_id = ib.incident_id
+		         WHERE ia.alert_instance_id = i.id AND ib.alert_instance_id <> i.id
+		       )
+		FROM alert_instances i
+		WHERE i.tenant_id=$1 AND i.monitor_state='firing'
+		  AND i.starts_at > now() - $2::interval
+		ORDER BY i.starts_at, i.id`, tenantID, secondsOf(within))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []correlation.Node
+	for rows.Next() {
+		var n correlation.Node
+		var labels []byte
+		if err := rows.Scan(&n.InstanceID, &n.TenantID, &n.ClusterID, &n.EntityType, &n.EntityUID,
+			&n.DisplayName, &n.StartedAt, &labels, &n.IncidentID, &n.Solo); err != nil {
+			return nil, err
+		}
+		if len(labels) > 0 {
+			_ = json.Unmarshal(labels, &n.Labels)
+		}
+		out = append(out, n)
 	}
 	return out, rows.Err()
 }
@@ -1675,6 +1719,13 @@ func secondsOf(d time.Duration) string {
 // CorrelateOnce runs one INC-002 auto-merge pass over the tenant's unlinked
 // firing alerts: L3 identity + time window -> merge into the anchor incident
 // with recorded evidence; weaker evidence is left for the workbench.
+// CorrelateOnce runs one correlation pass per tenant (INC-002, P12-001 V2):
+// the batch graph (correlation.Plan) connects firing alerts by shared entity
+// UID tokens — own L3 identity plus parent UIDs carried by closed-list labels
+// (host/pod/workload/service) — inside the time window, and merges each
+// component's candidates into the deterministic anchor incident with the graph
+// evidence recorded. Replayable: same rows ⇒ same plan ⇒ same merges; a second
+// pass over an already-merged state is a no-op.
 func (s *Store) CorrelateOnce(ctx context.Context) (int, error) {
 	rows, err := s.pool.Query(ctx, `SELECT DISTINCT tenant_id::text FROM alert_instances WHERE monitor_state='firing'`)
 	if err != nil {
@@ -1692,23 +1743,12 @@ func (s *Store) CorrelateOnce(ctx context.Context) (int, error) {
 	rows.Close()
 	merged := 0
 	for _, tenant := range tenants {
-		cands, err := s.UnlinkedFiringAlerts(ctx, tenant, time.Hour)
+		nodes, err := s.CorrelationNodes(ctx, tenant, time.Hour)
 		if err != nil {
 			return merged, err
 		}
-		for _, cand := range cands {
-			anchor, incidentID, err := s.FindAnchor(ctx, cand)
-			if err != nil {
-				return merged, err
-			}
-			if anchor == nil {
-				continue
-			}
-			dec := correlation.SameTenantL3(cand, *anchor)
-			if !dec.Merge {
-				continue // suggestion-level evidence waits for a human (docs/13 INC-002)
-			}
-			if err := s.AutoLink(ctx, tenant, incidentID, cand.InstanceID, dec.Evidence); err != nil {
+		for _, op := range correlation.Plan(nodes) {
+			if err := s.AutoLink(ctx, tenant, op.AnchorIncident, op.InstanceID, op.Evidence); err != nil {
 				return merged, err
 			}
 			merged++

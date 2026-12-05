@@ -132,7 +132,7 @@ P9-016,P9,W23,P1,Security,1,接入凭证缓存,sourcereg.CachedStore 正缓存 3
 P9-017,P9,W23,P1,QA,2,能力 drill sweep 全量回归,REL-002/T-011/T-010/PITR/MVP/兜底 webhook 真进程重跑,6/6 PASS 证据 docs/evidence/drill-sweep-2026-11-17.md,,DONE
 P9-018,P9,W23,P1,SRE,1,集群升级 schema 13,0.6.0-dev 节点导入+helm upgrade REVISION 8,迁移 13 应用/created_mode 列/健康与路由检查,P9-010,DONE
 P9-019,P9,W23,P2,QA,1,smoke 测试隔离与自愈,唯一 batch/event/entity+断言按本轮作用域+依赖 compose up 自愈,SMOKE PASS（连续可重复）,P9-017,DONE
-P12-001,P12,W30,P0,Backend-Core,3,确定性关联引擎 V2：实体 UID 图谱,Cluster/Node/Pod/Workload/Service UID 共现 + 时间窗聚类；扩展现有 FindAnchor/correlation_key；保持确定性规则（不引入 AI）,同实体窗口内多源告警聚成单一 incident 且回放可复现（单测 + 回放脚本）,INC-002,TODO
+P12-001,P12,W30,P0,Backend-Core,3,确定性关联引擎 V2：实体 UID 图谱,Cluster/Node/Pod/Workload/Service UID 共现 + 时间窗聚类；扩展现有 FindAnchor/correlation_key；保持确定性规则（不引入 AI）,同实体窗口内多源告警聚成单一 incident 且回放可复现（单测 + 回放脚本）,INC-002,DONE
 P12-002,P12,W30,P1,Backend-Integration,2,DeepFlow 网络关系关联边,以 DeepFlow 网络邻接/依赖关系作关联证据边；contracts/fixtures 先行（真实样本随 ARC-002 联调）,网络边关联附证据行且可人工解除；fixtures 单测全绿,ARC-002,TODO
 P12-003,P12,W30,P1,Backend-Core,2,关联证据留存与人工解除,关联决策行（边/理由/版本）+ 拆分与解除 API + 审计（扩展现有 Link/Unlink）,解除后告警回归原 incident；审计可查变更人与理由,P12-001,TODO
 P12-004,P12,W30,P1,Backend-Governance,2,策略版本与变更审计,Route/Silence/Channel 版本历史 + diff + 变更审计（复用 expectedVersion 乐观锁）,任意策略可回看历史版本与变更记录（API + 测试）,POL-001,TODO
