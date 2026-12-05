@@ -22,6 +22,7 @@ import (
 	"github.com/example/alert-platform/internal/application/ops"
 	"github.com/example/alert-platform/internal/application/policysim"
 	"github.com/example/alert-platform/internal/application/relay"
+	"github.com/example/alert-platform/internal/application/rollout"
 	"github.com/example/alert-platform/internal/application/routing"
 	domainalert "github.com/example/alert-platform/internal/domain/alert"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -841,19 +842,35 @@ func (s *Store) enqueueNotifications(ctx context.Context, tx pgx.Tx, ev *eventv1
 	if labels == nil {
 		labels = map[string]string{}
 	}
-	// Route policies, priority-ordered (policy_versions.spec mirrors routing.Route).
+	// Route policies, priority-ordered (policy_versions.spec mirrors
+	// routing.Route). P12-007: an optional policy_rollouts gate decides
+	// whether each enabled route may act for THIS alert (cluster/source
+	// selector + stable fingerprint percent bucket); shadow-gated routes never
+	// act — their would-be decision is audited below instead.
 	rows, err := tx.Query(ctx, `
-		SELECT version, spec FROM policy_versions
-		WHERE tenant_id=$1 AND policy_type='route' AND enabled
-		ORDER BY (spec->>'priority')::int ASC`, ev.GetTenantId())
+		SELECT p.id::text, p.version, p.spec,
+		       COALESCE(r.stage,''), COALESCE(r.clusters,'{}'::text[]),
+		       COALESCE(r.sources::text[],'{}'::text[]), COALESCE(r.percent,0)
+		FROM policy_versions p
+		LEFT JOIN policy_rollouts r ON r.tenant_id=p.tenant_id AND r.policy_id=p.id
+		WHERE p.tenant_id=$1 AND p.policy_type='route' AND p.enabled
+		ORDER BY (p.spec->>'priority')::int ASC`, ev.GetTenantId())
 	if err != nil {
 		return fmt.Errorf("load routes: %w", err)
 	}
+	type shadowRoute struct {
+		policyID string
+		route    routing.Route
+	}
 	var routes []routing.Route
+	var shadowRoutes []shadowRoute
 	for rows.Next() {
 		var r routing.Route
+		var policyID, stage string
 		var spec []byte
-		if err := rows.Scan(&r.Version, &spec); err != nil {
+		var clusters, sources []string
+		var percent int
+		if err := rows.Scan(&policyID, &r.Version, &spec, &stage, &clusters, &sources, &percent); err != nil {
 			rows.Close()
 			return err
 		}
@@ -865,7 +882,18 @@ func (s *Store) enqueueNotifications(ctx context.Context, tx pgx.Tx, ev *eventv1
 			rows.Close()
 			return fmt.Errorf("route spec v%d: %w", r.Version, err)
 		}
-		routes = append(routes, r)
+		if stage == "" {
+			routes = append(routes, r) // no rollout gate: legacy behavior
+			continue
+		}
+		ro := rollout.Rollout{Stage: stage, Clusters: clusters, Sources: sources, Percent: percent}
+		if rollout.Applies(ro, ev.GetResource().GetClusterId(), ev.GetSource().GetSourceId(), fingerprint) {
+			routes = append(routes, r)
+			continue
+		}
+		if stage == rollout.StageShadow {
+			shadowRoutes = append(shadowRoutes, shadowRoute{policyID: policyID, route: r})
+		}
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
@@ -899,6 +927,30 @@ func (s *Store) enqueueNotifications(ctx context.Context, tx pgx.Tx, ev *eventv1
 	}
 
 	dec := routing.EvaluateForStateChange(routes, silences, labels, notificationType, time.Now())
+	// P12-007 shadow observation: a shadow-gated route never delivers, but a
+	// would-be match is recorded so the rollout can be judged before cutover.
+	for _, sh := range shadowRoutes {
+		if !routing.MatchAll(sh.route.Matchers, labels) {
+			continue
+		}
+		wouldReceivers := make([]map[string]any, 0, len(sh.route.Receivers))
+		for _, rcv := range sh.route.Receivers {
+			if notificationType == "resolved" && !rcv.SendResolved {
+				continue
+			}
+			wouldReceivers = append(wouldReceivers, map[string]any{
+				"channel_id": rcv.ChannelID, "receiver_id": rcv.ReceiverID,
+			})
+		}
+		if err := writeAuditTx(ctx, tx, ev.GetTenantId(), "system", "policy.rollout_shadow", "policy",
+			sh.policyID, map[string]any{
+				"instance_id": instanceID, "notification_type": notificationType,
+				"policy_version": sh.route.Version, "would_receivers": wouldReceivers,
+				"stage": rollout.StageShadow,
+			}); err != nil {
+			return err
+		}
+	}
 	if len(dec.Receivers) == 0 {
 		// Fallback: the tenant's default channel (no policy version).
 		channelID, err := defaultChannelID(ctx, tx, ev.GetTenantId())

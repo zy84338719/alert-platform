@@ -94,7 +94,9 @@ func main() {
 		pgWindow = 7 * 24 * time.Hour
 	}
 	httpv1.SetHistorySvc(history.NewService(queryStore, historyArchive, pgWindow))
-	policySvc := policymgmt.NewService(postgres.NewPolicyStore(pool))
+	policyStore := postgres.NewPolicyStore(pool)
+	policySvc := policymgmt.NewService(policyStore)
+	httpv1.SetRolloutHooks(policyStore.ListRollouts, policyStore.UpsertRollout, policyStore.DeleteRollout, policyStore.RolloutPreview)
 	policySvc.SetAllowPrivate(cfg.AllowPrivateChannels) // dev/test escape hatch (T-013)
 	httpv1.SetPolicySvc(policySvc)
 	incidentStore := postgres.NewIncidentStore(pool)
@@ -141,6 +143,7 @@ func main() {
 		httpv1.RegisterPolicySimAPI(h)
 		httpv1.RegisterPolicyCheckAPI(h)
 		httpv1.RegisterPolicyQualityAPI(h)
+		httpv1.RegisterPolicyRolloutAPI(h)
 		httpv1.SetOpsStore(postgres.NewStore(pool))
 		httpv1.SetEdgeAPIKey(cfg.EdgeAPIKey)
 		httpv1.RegisterPlatformAPI(h)

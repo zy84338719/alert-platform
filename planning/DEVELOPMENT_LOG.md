@@ -1516,3 +1516,30 @@ P9-CH-01 ClickHouse 归档（INC-007 联动）、P9-INT-01 真实集成（BLOCKE
   PG `TestQualityDailyRollup`（直插实例/双 firing 转移/3 通知 1 抑制/3 incident+ACK 审计
   → 全部指标命中，重跑仍一行，邻日归零，调度输入命中）+ API 契约；migrate_test 19；
   make check 全绿、lint 0、MANIFEST 重生成。
+
+---
+
+## 2026-12-06 · R42：P12-007 策略灰度发布与回滚交付
+
+- **灰度门（迁移 0020 `policy_rollouts`，schema 19→20）**：每路由至多一行
+  `stage`（shadow/partial/full）+ `clusters`/`sources` 选择器（并集，空=全部）+
+  `percent`（partial 时按 alert **fingerprint 的 FNV 稳定分桶** `< percent` 准入，
+  同告警恒同桶，可回放）+ 逐对象 `version`/actor。语义：**shadow 不投递、匹配即写
+  `policy.rollout_shadow` 审计**（would-be receivers + policy_version）；partial/full
+  决定该路由对本次告警是否生效；**回滚=stage 改回 shadow**（旧路由继续投递，既有通知
+  零打扰），DELETE 是「转正」（移除门，路由按 enabled 全量生效）。
+- **热路径接入**：`enqueueNotifications` 的路由装载 LEFT JOIN 灰度门，按告警
+  (cluster, source, fingerprint) 过滤 active 集合；shadow 路由不进评估集，匹配时同事务
+  写审计。无灰度行时行为与旧版逐字节一致（既有 PG 套件全绿验证）。
+- **API（手写运维面，IDL 化 P12-010）**：`GET/POST /policies/v1/rollouts`、
+  `DELETE /policies/v1/rollouts/:policy_id`、`GET /policies/v1/rollouts/:policy_id/preview`
+  （read= p olicies:read、写=policies:write；坏 body/坏 stage/坏 uuid=400，未知路由=404；
+  set/clear 均落审计）。
+- **验证**：rollout 纯逻辑单测（阶段/选择器并集/分桶边界/校验）+ PG
+  `TestPolicyRolloutGate`（shadow→partial→rollback→full→promote 六步：通道归属逐步断言、
+  shadow 审计计数 1→2、preview matched=6/selected=4）+ API 契约测试（401/403/400×4/404/200）
+  + **drill `scripts/drill_policy_rollout.sh` 五阶段 PASS**（真实 api/worker：r1 旧渠道 +
+  shadow 审计、r2 新/r3 旧（选择器）、r4 回滚回旧+审计、r5/r6 全量与转正）；
+  PG 包全量回归绿；make check 全绿、lint 0、MANIFEST 重生成。
+- **drill 踩坑**：ingest 身份绑定会用**来源注册表的 cluster 覆盖**事件 cluster（安全设计），
+  drill 来源必须播种空 cluster 才能按事件自带 cluster 测选择器。

@@ -11,6 +11,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/example/alert-platform/internal/application/policymgmt"
+	"github.com/example/alert-platform/internal/application/rollout"
+	"github.com/example/alert-platform/internal/application/routing"
 )
 
 // PolicyStore implements policymgmt.Store (routes + silences + channels).
@@ -447,3 +449,157 @@ func (s *PolicyStore) PolicyRevisions(ctx context.Context, tenantID, objectType,
 }
 
 var _ = time.Now // keep time import for future window validation
+
+// --- rollouts (P12-007) ---
+
+// UpsertRollout creates or updates the rollout gate for one route. The version
+// increments on every change so concurrent operators converge (last write wins
+// with an audit-able sequence).
+func (s *PolicyStore) UpsertRollout(ctx context.Context, actor string, ro *rollout.Rollout) (*rollout.Rollout, error) {
+	if err := rollout.Validate(*ro); err != nil {
+		return nil, err
+	}
+	if ro.Clusters == nil {
+		ro.Clusters = []string{}
+	}
+	if ro.Sources == nil {
+		ro.Sources = []string{}
+	}
+	var exists bool
+	if err := s.pool.QueryRow(ctx, `
+		SELECT EXISTS(SELECT 1 FROM policy_versions
+		WHERE tenant_id=$1 AND id=$2 AND policy_type='route')`,
+		ro.TenantID, ro.PolicyID).Scan(&exists); err != nil {
+		return nil, err
+	}
+	if !exists {
+		return nil, policymgmt.ErrNotFound
+	}
+	var version int64
+	var updated time.Time
+	if err := s.pool.QueryRow(ctx, `
+		INSERT INTO policy_rollouts (tenant_id, policy_id, stage, clusters, sources, percent, version, actor)
+		VALUES ($1,$2,$3,$4,$5::text[]::uuid[],$6,1,$7)
+		ON CONFLICT (tenant_id, policy_id) DO UPDATE SET
+			stage=EXCLUDED.stage, clusters=EXCLUDED.clusters, sources=EXCLUDED.sources,
+			percent=EXCLUDED.percent, actor=EXCLUDED.actor,
+			version=policy_rollouts.version+1, updated_at=now()
+		RETURNING version, updated_at`,
+		ro.TenantID, ro.PolicyID, ro.Stage, ro.Clusters, ro.Sources, ro.Percent, actor).
+		Scan(&version, &updated); err != nil {
+		return nil, err
+	}
+	ro.Version, ro.Actor, ro.UpdatedAt = version, actor, updated
+	return ro, nil
+}
+
+// DeleteRollout removes the gate: the route (still enabled) becomes fully
+// active — the "promote" step. Rollback is a stage change, not a delete.
+func (s *PolicyStore) DeleteRollout(ctx context.Context, tenantID, policyID string) error {
+	tag, err := s.pool.Exec(ctx, `
+		DELETE FROM policy_rollouts WHERE tenant_id=$1 AND policy_id=$2`, tenantID, policyID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return policymgmt.ErrNotFound
+	}
+	return nil
+}
+
+// ListRollouts returns the tenant's rollout gates, newest first.
+func (s *PolicyStore) ListRollouts(ctx context.Context, tenantID string) ([]rollout.Rollout, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT tenant_id::text, policy_id::text, stage, clusters, sources::text[], percent,
+		       version, actor, updated_at
+		FROM policy_rollouts WHERE tenant_id=$1
+		ORDER BY updated_at DESC`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []rollout.Rollout
+	for rows.Next() {
+		var ro rollout.Rollout
+		if err := rows.Scan(&ro.TenantID, &ro.PolicyID, &ro.Stage, &ro.Clusters, &ro.Sources,
+			&ro.Percent, &ro.Version, &ro.Actor, &ro.UpdatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, ro)
+	}
+	return out, rows.Err()
+}
+
+// RolloutPreview reports the affected surface of the CURRENT gate: how many
+// recent firing alerts match the route's matchers, and how many the gate would
+// admit right now (deterministic percent bucket). Read-only.
+func (s *PolicyStore) RolloutPreview(ctx context.Context, tenantID, policyID string, from, to time.Time) (*rollout.Preview, error) {
+	if to.IsZero() {
+		to = time.Now().UTC()
+	}
+	if from.IsZero() {
+		from = to.Add(-time.Hour)
+	}
+	if !to.After(from) {
+		return nil, errors.New("to must be after from")
+	}
+	var ro rollout.Rollout
+	err := s.pool.QueryRow(ctx, `
+		SELECT tenant_id::text, policy_id::text, stage, clusters, sources::text[], percent,
+		       version, actor, updated_at
+		FROM policy_rollouts WHERE tenant_id=$1 AND policy_id=$2`,
+		tenantID, policyID).Scan(&ro.TenantID, &ro.PolicyID, &ro.Stage, &ro.Clusters, &ro.Sources,
+		&ro.Percent, &ro.Version, &ro.Actor, &ro.UpdatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, policymgmt.ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	var spec []byte
+	err = s.pool.QueryRow(ctx, `
+		SELECT spec FROM policy_versions WHERE tenant_id=$1 AND id=$2 AND policy_type='route'`,
+		tenantID, policyID).Scan(&spec)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, policymgmt.ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	var parsed struct {
+		Matchers []routing.Matcher `json:"matchers"`
+	}
+	if err := json.Unmarshal(spec, &parsed); err != nil {
+		return nil, err
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT id::text, COALESCE(cluster_id,''), source_id::text, fingerprint, labels::text
+		FROM alert_instances
+		WHERE tenant_id=$1 AND monitor_state='firing' AND starts_at >= $2 AND starts_at < $3
+		ORDER BY starts_at DESC LIMIT 2000`, tenantID, from, to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	pv := &rollout.Preview{PolicyID: policyID, Stage: ro.Stage, Percent: ro.Percent}
+	for rows.Next() {
+		var id, cluster, source, fingerprint string
+		var rawLabels []byte
+		if err := rows.Scan(&id, &cluster, &source, &fingerprint, &rawLabels); err != nil {
+			return nil, err
+		}
+		var labels map[string]string
+		_ = json.Unmarshal(rawLabels, &labels)
+		if !routing.MatchAll(parsed.Matchers, labels) {
+			continue
+		}
+		pv.Matched++
+		if rollout.Applies(ro, cluster, source, fingerprint) {
+			pv.Selected++
+			if len(pv.SampleIDs) < 10 {
+				pv.SampleIDs = append(pv.SampleIDs, id)
+			}
+		}
+	}
+	return pv, rows.Err()
+}
