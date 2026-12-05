@@ -112,7 +112,7 @@ func SetRouteEnabled(ctx context.Context, c *app.RequestContext) {
 	if !ok {
 		return
 	}
-	version, err := PolicySvc.SetRouteEnabled(ctx, id.TenantID, req.GetPolicyId(), req.GetEnabled(), int64(req.GetExpectedVersion()))
+	version, err := PolicySvc.SetRouteEnabled(ctx, id.TenantID, req.GetPolicyId(), req.GetEnabled(), int64(req.GetExpectedVersion()), id.ActorID)
 	if failOn(ctx, c, err, policymgmt.ErrVersionConflict, 40901, "expected_version conflict") {
 		return
 	}

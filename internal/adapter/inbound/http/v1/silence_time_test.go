@@ -24,14 +24,14 @@ type fakePolicyStore struct {
 	last *policymgmt.Silence
 }
 
-func (f *fakePolicyStore) CreateRoute(context.Context, *policymgmt.Route) error { return nil }
+func (f *fakePolicyStore) CreateRoute(context.Context, string, *policymgmt.Route) error { return nil }
 func (f *fakePolicyStore) ListRoutes(context.Context, string) ([]*policymgmt.Route, error) {
 	return nil, nil
 }
-func (f *fakePolicyStore) SetRouteEnabled(context.Context, string, string, bool, int64) (int64, error) {
+func (f *fakePolicyStore) SetRouteEnabled(context.Context, string, string, bool, int64, string) (int64, error) {
 	return 0, nil
 }
-func (f *fakePolicyStore) CreateSilence(_ context.Context, s *policymgmt.Silence) error {
+func (f *fakePolicyStore) CreateSilence(_ context.Context, _, _ string, s *policymgmt.Silence) error {
 	s.SilenceID = "sil-1"
 	f.last = s
 	return nil
@@ -39,14 +39,14 @@ func (f *fakePolicyStore) CreateSilence(_ context.Context, s *policymgmt.Silence
 func (f *fakePolicyStore) ListSilences(context.Context, string, bool) ([]*policymgmt.Silence, error) {
 	return nil, nil
 }
-func (f *fakePolicyStore) RevokeSilence(context.Context, string, string) (*policymgmt.Silence, error) {
+func (f *fakePolicyStore) RevokeSilence(context.Context, string, string, string) (*policymgmt.Silence, error) {
 	return &policymgmt.Silence{}, nil
 }
-func (f *fakePolicyStore) CreateChannel(context.Context, *policymgmt.Channel) error { return nil }
+func (f *fakePolicyStore) CreateChannel(context.Context, string, string, *policymgmt.Channel) error { return nil }
 func (f *fakePolicyStore) ListChannels(context.Context, string) ([]*policymgmt.Channel, error) {
 	return nil, nil
 }
-func (f *fakePolicyStore) SetChannelEnabled(context.Context, string, string, bool) (*policymgmt.Channel, error) {
+func (f *fakePolicyStore) SetChannelEnabled(context.Context, string, string, bool, string) (*policymgmt.Channel, error) {
 	return &policymgmt.Channel{}, nil
 }
 

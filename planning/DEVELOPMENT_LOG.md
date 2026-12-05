@@ -1410,3 +1410,25 @@ P9-CH-01 ClickHouse 归档（INC-007 联动）、P9-INT-01 真实集成（BLOCKE
   idl-drift 通过；既有相关性/事件测试全绿；回放 drill 增决策台账断言（merged=1、
   evidence 含 host 令牌、rule_version=p12-001/v1）并 PASS。
 - **部署注意**：schema 16→17，集群升级需跑 0017（rpi-k3s 下次镜像升级时一并）。
+
+---
+
+## 2026-12-05 · R37：P12-004 策略版本与变更审计交付
+
+- **统一修订台账（迁移 0018 `policy_revisions`，schema 17→18）**：route/silence/channel
+  的每次变更（create/enable/disable/revoke）在**同一事务**内追加一行——变更后完整快照、
+  字段级 diff（`{field:{from,to}}`）、操作人、逐对象版本序列（1,2,3…，partial unique 保序）。
+  route 本体仍是不可变 `policy_versions`（创建即新版本）；台账把 silence 的 create/revoke
+  与三者 enable/disable 这类原地变更也变成可回看、可审计。
+- **脱敏**：渠道快照的 secret 记 `[set]`，台账明文永不出现（测试断言全表无明文泄漏）。
+- **actor 贯通**：`policymgmt.Store/Service` 的 CreateRoute/CreateSilence/RevokeSilence/
+  CreateChannel/SetChannelEnabled/SetRouteEnabled 全量补 actor（handler 传 `id.ActorID`），
+  审计"谁改的"闭环。
+- **读 API**：`GET /policies/v1/revisions?object_type=&object_id=&limit=`（手写运维面，
+  `object_type` 决定权限：route/silence=policies:read、channel=channels:read；租户来自 token；
+  limit 上限 200；非法类型/UUID → 400，未认证 → 401，越权 → 403）。IDL 化留 P12-010。
+- **验证**：`TestPolicyRevisions`（route create+disable：版本 1/2、actor alice/bob、enabled
+  true→false diff、no-op 不写行；silence create+revoke：version 2、ends_at diff；channel
+  create+disable：secret 快照 `[set]` 且全表无明文；跨租户不可见）+ `TestPolicyRevisionsAPI`
+  （401/400×2/403/200 + 租户来源）；migrate_test 18（wantTables 同步）；既有策略/事件测试适配后全绿。
+- **部署注意**：schema 17→18，集群升级需跑 0018（与 0017 一并在下次 rpi-k3s 升级）。

@@ -68,7 +68,7 @@ func CreateSilence(ctx context.Context, c *app.RequestContext) {
 		StartsAt: startsAt, EndsAt: endsAt,
 		CreatedBy: id.ActorID, Reason: req.GetReason(),
 	}
-	if err := PolicySvc.CreateSilence(ctx, id.TenantID, sl); err != nil {
+	if err := PolicySvc.CreateSilence(ctx, id.TenantID, id.ActorID, sl); err != nil {
 		failBadRequest(ctx, c, err)
 		return
 	}
@@ -117,7 +117,7 @@ func RevokeSilence(ctx context.Context, c *app.RequestContext) {
 	if !ok {
 		return
 	}
-	sl, err := PolicySvc.RevokeSilence(ctx, id.TenantID, c.Param("silence_id"))
+	sl, err := PolicySvc.RevokeSilence(ctx, id.TenantID, c.Param("silence_id"), id.ActorID)
 	if failOn(ctx, c, err, policymgmt.ErrNotFound, 40401, "silence not found") {
 		return
 	}

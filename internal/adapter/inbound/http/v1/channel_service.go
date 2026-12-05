@@ -41,7 +41,7 @@ func CreateChannel(ctx context.Context, c *app.RequestContext) {
 		WebhookURL: req.GetWebhookUrl(), Secret: req.GetSecret(),
 		IsDefault: req.GetIsDefault(),
 	}
-	if err := PolicySvc.CreateChannel(ctx, id.TenantID, ch); err != nil {
+	if err := PolicySvc.CreateChannel(ctx, id.TenantID, id.ActorID, ch); err != nil {
 		failBadRequest(ctx, c, err)
 		return
 	}
@@ -92,7 +92,7 @@ func SetChannelEnabled(ctx context.Context, c *app.RequestContext) {
 	if !ok {
 		return
 	}
-	ch, err := PolicySvc.SetChannelEnabled(ctx, id.TenantID, c.Param("channel_id"), req.GetEnabled())
+	ch, err := PolicySvc.SetChannelEnabled(ctx, id.TenantID, c.Param("channel_id"), req.GetEnabled(), id.ActorID)
 	if failOn(ctx, c, err, policymgmt.ErrNotFound, 40401, "channel not found") {
 		return
 	}

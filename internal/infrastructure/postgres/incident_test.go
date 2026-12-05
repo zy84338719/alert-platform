@@ -112,10 +112,10 @@ func TestPolicySilenceManagementAndPreview(t *testing.T) {
 		t.Fatalf("list routes: %v %+v", err, routes)
 	}
 	// Optimistic disable: wrong version -> conflict.
-	if _, err := svc.SetRouteEnabled(ctx, tenantA, r2.PolicyID, false, 1); err != policymgmt.ErrVersionConflict {
+	if _, err := svc.SetRouteEnabled(ctx, tenantA, r2.PolicyID, false, 1, "alice"); err != policymgmt.ErrVersionConflict {
 		t.Fatalf("stale version accepted: %v", err)
 	}
-	if v, err := svc.SetRouteEnabled(ctx, tenantA, r2.PolicyID, false, 2); err != nil || v != 2 {
+	if v, err := svc.SetRouteEnabled(ctx, tenantA, r2.PolicyID, false, 2, "alice"); err != nil || v != 2 {
 		t.Fatalf("disable: %v", err)
 	}
 
@@ -129,12 +129,12 @@ func TestPolicySilenceManagementAndPreview(t *testing.T) {
 		StartsAt: now.Add(-time.Minute), EndsAt: now.Add(time.Hour),
 		CreatedBy: "alice", Reason: "window",
 	}
-	if err := svc.CreateSilence(ctx, tenantA, sl); err != nil {
+	if err := svc.CreateSilence(ctx, tenantA, "alice", sl); err != nil {
 		t.Fatal(err)
 	}
 	bad := *sl
 	bad.EndsAt = now.Add(-2 * time.Hour)
-	if err := svc.CreateSilence(ctx, tenantA, &bad); err == nil {
+	if err := svc.CreateSilence(ctx, tenantA, "alice", &bad); err == nil {
 		t.Fatal("past window accepted")
 	}
 
@@ -149,7 +149,7 @@ func TestPolicySilenceManagementAndPreview(t *testing.T) {
 	if matches[0].Silenced || len(matches[0].Unmatched) != 1 {
 		t.Fatalf("partial match must not silence: %+v", matches[0])
 	}
-	if _, err := svc.RevokeSilence(ctx, tenantA, sl.SilenceID); err != nil {
+	if _, err := svc.RevokeSilence(ctx, tenantA, sl.SilenceID, "alice"); err != nil {
 		t.Fatal(err)
 	}
 	matches, _ = svc.PreviewSilences(ctx, tenantA, map[string]string{"ns": "prod", "severity": "critical"}, time.Now())
@@ -173,14 +173,14 @@ func TestChannelConfigSSRF(t *testing.T) {
 		"ftp://example.com/hook",
 		"not a url",
 	} {
-		if err := svc.CreateChannel(ctx, tenantA, &policymgmt.Channel{
+		if err := svc.CreateChannel(ctx, tenantA, "alice", &policymgmt.Channel{
 			Name: "bad", Type: "webhook", WebhookURL: url,
 		}); err == nil {
 			t.Fatalf("channel endpoint %q accepted", url)
 		}
 	}
 	// A public endpoint passes config validation (send-time dial guard still applies).
-	if err := svc.CreateChannel(ctx, tenantA, &policymgmt.Channel{
+	if err := svc.CreateChannel(ctx, tenantA, "alice", &policymgmt.Channel{
 		Name: "feishu-official", Type: "feishu", WebhookURL: "https://open.feishu.cn/open-apis/bot/v2/hook/x",
 	}); err != nil {
 		t.Fatalf("public feishu endpoint rejected: %v", err)
