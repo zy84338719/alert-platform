@@ -1823,11 +1823,17 @@ func (s *Store) CorrelateOnce(ctx context.Context) (int, error) {
 		if err != nil {
 			return merged, err
 		}
+		// P12-002: DeepFlow topology edges (younger than TopologyTTL) join the
+		// graph as evidence edges; same DB state ⇒ same plan.
+		edges, err := s.NetworkEdges(ctx, tenant, correlation.TopologyTTL)
+		if err != nil {
+			return merged, err
+		}
 		suppressed, err := s.unlinkedPairs(ctx, tenant)
 		if err != nil {
 			return merged, err
 		}
-		for _, op := range correlation.Plan(nodes) {
+		for _, op := range correlation.PlanWithEdges(nodes, edges) {
 			// A human split wins over the graph forever: never auto-re-merge an
 			// alert into an incident an operator explicitly unlinked it from.
 			if suppressed[op.AnchorIncident+"|"+op.InstanceID] {

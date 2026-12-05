@@ -30,6 +30,22 @@ import (
 // its time (part of the replayability contract).
 const RuleVersion = "p12-001/v1"
 
+// NetworkEdge is one topology fact connecting two entity UIDs (P12-002): a
+// dependency/adjacency observed by DeepFlow, consumed as correlation evidence.
+// Edges are cluster-scoped; LastSeen bounds how old a topology fact may be.
+type NetworkEdge struct {
+	ClusterID string    `json:"cluster_id"`
+	SrcUID    string    `json:"src_uid"`
+	DstUID    string    `json:"dst_uid"`
+	Relation  string    `json:"relation"` // calls | depends_on | relates
+	Protocol  string    `json:"protocol"` // TCP/UDP/… (optional)
+	LastSeen  time.Time `json:"last_seen"`
+}
+
+// TopologyTTL bounds how old a network relation may be and still count as
+// evidence (dependencies persist, but not forever).
+const TopologyTTL = time.Hour
+
 // Node is one firing alert with its label set (graph input).
 type Node struct {
 	Alert
@@ -214,7 +230,13 @@ type MergeOp struct {
 //
 // The output is ordered by (anchor StartedAt, anchor InstanceID, member
 // StartedAt, member InstanceID) so replays are byte-identical.
-func Plan(nodes []Node) []MergeOp {
+func Plan(nodes []Node) []MergeOp { return PlanWithEdges(nodes, nil) }
+
+// PlanWithEdges is Plan plus network-topology evidence (P12-002): an edge
+// connects the alerts whose own entity UID is an endpoint (same cluster,
+// alerts within the window). The dependency itself is timeless within
+// TopologyTTL; the caller filters edges by LastSeen before calling.
+func PlanWithEdges(nodes []Node, edges []NetworkEdge) []MergeOp {
 	if len(nodes) < 2 {
 		return nil
 	}
@@ -223,7 +245,48 @@ func Plan(nodes []Node) []MergeOp {
 	for i := range nodes {
 		tokens[i] = IdentityTokens(nodes[i])
 	}
-	return assemble(nodes, order, tokens, groupByTokens(nodes, order, tokens))
+	return assemble(nodes, order, tokens, networkIndex(edges), groupByTokens(nodes, order, tokens, edges))
+}
+
+// networkIndex keys edges by their two endpoints (both directions, cluster
+// scoped) so assembly can render evidence deterministically.
+func networkIndex(edges []NetworkEdge) map[string][]NetworkEdge {
+	idx := map[string][]NetworkEdge{}
+	for _, e := range edges {
+		if e.SrcUID == "" || e.DstUID == "" {
+			continue
+		}
+		idx[e.ClusterID+"|"+e.SrcUID] = append(idx[e.ClusterID+"|"+e.SrcUID], e)
+		if e.SrcUID != e.DstUID {
+			idx[e.ClusterID+"|"+e.DstUID] = append(idx[e.ClusterID+"|"+e.DstUID], e)
+		}
+	}
+	return idx
+}
+
+// networkEvidence returns the rendered edges connecting two nodes (same
+// cluster, own entity UIDs are the endpoints), sorted for determinism.
+func networkEvidence(a, b Node, idx map[string][]NetworkEdge) []string {
+	if idx == nil || a.ClusterID != b.ClusterID {
+		return nil
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, e := range idx[a.ClusterID+"|"+a.EntityUID] {
+		if (e.SrcUID == a.EntityUID && e.DstUID == b.EntityUID) ||
+			(e.SrcUID == b.EntityUID && e.DstUID == a.EntityUID) {
+			v := e.Relation + ":" + e.SrcUID + "->" + e.DstUID
+			if e.Protocol != "" {
+				v += "(" + e.Protocol + ")"
+			}
+			if !seen[v] {
+				seen[v] = true
+				out = append(out, v)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // sortedOrder returns node indexes ordered by (StartedAt, InstanceID) — the
@@ -241,7 +304,7 @@ func sortedOrder(nodes []Node) []int {
 // token maps to the node positions carrying it, and only nodes sharing a token
 // are considered for union. Positions are appended in canonical order, so the
 // per-token window break is sound.
-func groupByTokens(nodes []Node, order []int, tokens [][]Token) map[int][]int {
+func groupByTokens(nodes []Node, order []int, tokens [][]Token, edges []NetworkEdge) map[int][]int {
 	parent := make([]int, len(order))
 	for i := range parent {
 		parent[i] = i
@@ -289,6 +352,36 @@ func groupByTokens(nodes []Node, order []int, tokens [][]Token) map[int][]int {
 		}
 	}
 
+	// P12-002: topology edges union the alert pairs whose own entity UIDs are
+	// the endpoints — same cluster and inside the alert window.
+	if len(edges) > 0 {
+		byUID := map[string][]int{}
+		for pos := range order {
+			n := nodes[order[pos]]
+			if n.EntityUID == "" {
+				continue
+			}
+			byUID[n.ClusterID+"|"+n.EntityUID] = append(byUID[n.ClusterID+"|"+n.EntityUID], pos)
+		}
+		for _, e := range edges {
+			if e.ClusterID == "" || e.SrcUID == "" || e.DstUID == "" {
+				continue
+			}
+			for _, a := range byUID[e.ClusterID+"|"+e.SrcUID] {
+				for _, b := range byUID[e.ClusterID+"|"+e.DstUID] {
+					if a == b {
+						continue
+					}
+					na, nb := nodes[order[a]], nodes[order[b]]
+					if na.TenantID != nb.TenantID || na.ClusterID != nb.ClusterID || !withinWindow(na.StartedAt, nb.StartedAt) {
+						continue
+					}
+					union(a, b)
+				}
+			}
+		}
+	}
+
 	components := map[int][]int{}
 	for pos := range order {
 		r := find(pos)
@@ -300,7 +393,7 @@ func groupByTokens(nodes []Node, order []int, tokens [][]Token) map[int][]int {
 // assemble turns components into merge operations. Roots and members are
 // visited in canonical order, so the result is deterministic regardless of
 // how the components were discovered (inverted index or pairwise reference).
-func assemble(nodes []Node, order []int, tokens [][]Token, components map[int][]int) []MergeOp {
+func assemble(nodes []Node, order []int, tokens [][]Token, netIdx map[string][]NetworkEdge, components map[int][]int) []MergeOp {
 	roots := make([]int, 0, len(components))
 	for r := range components {
 		roots = append(roots, r)
@@ -334,24 +427,28 @@ func assemble(nodes []Node, order []int, tokens [][]Token, components map[int][]
 				continue // already shares an incident — never move
 			}
 			shared := sharedTokens(anchorTokens, tokens[order[pos]])
-			if len(shared) == 0 {
-				// Transitive member: collect tokens shared with any earlier
-				// member so the evidence always explains the link chain.
+			netEv := networkEvidence(anchorNode, m, netIdx)
+			if len(shared) == 0 && len(netEv) == 0 {
+				// Transitive member: collect evidence shared with any earlier
+				// member so the report always explains the link chain.
 				for _, earlier := range members {
 					if earlier == pos {
 						break
 					}
+					prev := nodes[order[earlier]]
 					shared = append(shared, sharedTokens(tokens[order[earlier]], tokens[order[pos]])...)
+					netEv = append(netEv, networkEvidence(prev, m, netIdx)...)
 				}
 				shared = dedupeTokens(shared)
+				netEv = dedupeStrings(netEv)
 			}
-			if len(shared) == 0 {
+			if len(shared) == 0 && len(netEv) == 0 {
 				continue // defensive: never merge without evidence
 			}
 			ops = append(ops, MergeOp{
 				InstanceID:     m.InstanceID,
 				AnchorIncident: anchorNode.IncidentID,
-				Evidence:       evidenceFor(shared),
+				Evidence:       evidenceFor(shared, netEv),
 			})
 		}
 	}
@@ -378,12 +475,30 @@ func dedupeTokens(in []Token) []Token {
 	return out
 }
 
-// evidenceFor renders shared tokens as explainable evidence (stable order).
-func evidenceFor(tokens []Token) []Evidence {
-	ev := make([]Evidence, 0, len(tokens)+1)
+// evidenceFor renders shared tokens and network edges as explainable evidence
+// (stable order: uid_graph, network_edge, then the window).
+func evidenceFor(tokens []Token, netEdges []string) []Evidence {
+	ev := make([]Evidence, 0, len(tokens)+len(netEdges)+1)
 	for _, t := range tokens {
 		ev = append(ev, Evidence{Kind: "uid_graph", Value: t.Kind + ":" + t.Value})
 	}
+	for _, e := range netEdges {
+		ev = append(ev, Evidence{Kind: "network_edge", Value: e})
+	}
 	ev = append(ev, Evidence{Kind: "time_window", Value: "starts within " + Window.String()})
 	return ev
+}
+
+// dedupeStrings returns the sorted, de-duplicated strings.
+func dedupeStrings(in []string) []string {
+	seen := map[string]bool{}
+	out := make([]string, 0, len(in))
+	for _, v := range in {
+		if !seen[v] {
+			seen[v] = true
+			out = append(out, v)
+		}
+	}
+	sort.Strings(out)
+	return out
 }

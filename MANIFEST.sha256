@@ -42,6 +42,7 @@ da71985446e40c19646f823fcbb125deb02e896cb4b5cf3cffff71df1c2792e7  ./contracts/ex
 b193f01a8e7d869c1d4853709efc8825f429939bb61e6d0639e2b1151ab91418  ./contracts/external/deepflow/v7.2.4/fixtures/negative/missing-required.json
 29bf4adecfb73677f41590479c7fd82fa95c59bfb773ed0d57ccb371f92287e2  ./contracts/external/deepflow/v7.2.4/fixtures/negative/unknown-level.json
 b29526d1b9a85bb700a75d77b502f3eb1c220a02354c55153cb717dfd8f5977e  ./contracts/external/deepflow/v7.2.4/mapping.yaml
+8bce263f6f6082fe22e702a2947a7bc1f4c2958f9fc6fc09cbf58dcc8843a800  ./contracts/external/deepflow/v7.2.4/network_relations.example.json
 f70175432cc33753d9c07bda9fb0c4abcb8a2fb8a206915ee2a6f1489d5c11c8  ./contracts/external/huatuo/v1/contract.md
 f50f7ad6777ea45ab3a3be38423b8e922938dcaf79540f98cac10e94a3188539  ./contracts/external/huatuo/v1/fixtures/README.md
 575da5dc2cdad9bcf09aa1cc827c8cabdd330f654a98ce7fe7deb452dfd30b43  ./contracts/external/huatuo/v1/fixtures/SYNTHETIC-cloudevent-oom.json
@@ -73,7 +74,7 @@ c4293478708011d9b2fea7e8eaa51d7fa26f33a627be66c6f97ace7e0f76bb1f  ./docs/01-产�
 44dd3b4b08e9984c67deb10d3627090d173df0aa4c67c82f7475df3c33a3490d  ./docs/02-总体架构.md
 d15f46bbbdf19d544c4981951c10cb50fa49b1c5785fedfa2635d15d67078165  ./docs/03-事件模型与状态机.md
 2313559c33e671643538fb13bff5711c097286ef506fe1a98852e991a1500e9c  ./docs/04-消息可靠性与一致性.md
-37d0f76c72fa3d0e0be19b0188dacdf5b282d632dc77dbde243578d5806a957d  ./docs/05-存储与数据库.md
+b8fc618f2f728f8287cd940cbc9a8707f0cd41c5cfcf1473b08f7d6f70a852d0  ./docs/05-存储与数据库.md
 9f0b44aaab8c319bf97bff987e73a82bb06159678259f248aeaca30cc5ffdeb2  ./docs/06-DeepFlow-v7.2.3-适配.md
 9d974b3240f1b64f0866ce45ee69486e223be1a08e15ca2f5e31c764e027f839  ./docs/07-IDL与代码生成规范.md
 2cf75e53ed3ff6e61f3583eab6a4b6417aa66a5694ab5fa65abf4371b24cc04b  ./docs/08-安全运维与部署.md
@@ -175,6 +176,8 @@ f4e891d7b475fac8d7dcbc21b78b65a007091fdfdc112229469f2566838dea91  ./internal/ada
 be7d9fb52ddd476ef6b2e7526575778f29b4685e8c81b592bfb1fa30d09c1960  ./internal/adapter/inbound/http/v1/source_service.go
 b26aac6d7f4a1910e256f6a1f8004bef6aa7a41dae7d05f2f43a6755640edc24  ./internal/adapter/translate/alertmanager.go
 a36953535a641a7098847c2e6ef65d1baf79f451059b759f7a2062969a4bc54d  ./internal/adapter/translate/deepflow.go
+5abee0d649d45fcb7f98ac267b06494302fb4e2328824173c26a48eed62110f8  ./internal/adapter/translate/network.go
+0d1419ec8541dbee9f7a6f51fc4b7a581d1fcb4711762e82b4fdc1d831cb0c61  ./internal/adapter/translate/network_test.go
 b7d9eaa073e74cc7d71723a5281d81973c98427f68bf8a3cf465af0b239c3cbd  ./internal/adapter/translate/translate_test.go
 e39defbb0ce9569ea4951d4034ec0601693325780dfd17fb9852f03d3d8f015b  ./internal/application/archive/service.go
 ad73c874d5dd3f840b27b746d6e23a94defcc3b069be0e4ff3d059ed29797c38  ./internal/application/archive/service_test.go
@@ -185,9 +188,9 @@ d7f4fddbe583f9ea3c8fdc365c230f6c4ba45ddecb5abb0c7558d0b375cde9ae  ./internal/app
 4dd5eec5c7d333b02e2dcc204f6bdb66a82ccc1004b091ae378e1d4ed94810c5  ./internal/application/collector/metrics.go
 434bf3f4c0d319a49be2339ca120db8c41a97f9d4339415ad686f829556b535e  ./internal/application/collector/service.go
 6499642655f3aef2eb5ae19f3ed6f70208b215e53ba41687a196e1e9599eb0fc  ./internal/application/correlation/driver.go
-09c8a39194c9797529f9ddbb698ed8feafde124a59b96d85b575e6d26e106289  ./internal/application/correlation/graph.go
+49d78659e9452487e9b3ceae9ab02c4dae449ab0c0c473fabe79cdd43d787c59  ./internal/application/correlation/graph.go
 14b2f24c50e93baf9ec6f17ca5efadcd0d870dd5a4b247925fe2f3e43355e3ff  ./internal/application/correlation/graph_bench_test.go
-88c90ecb3be3b3e8cb108d1e54fc3a6828e3d5027bfb57298c6d7d9eaf58ef8f  ./internal/application/correlation/graph_test.go
+38ed65a8505a516d140e564b554492797fe40e9524bcfb78841eea911f18853a  ./internal/application/correlation/graph_test.go
 ceb5882bcfd40634cad9e1725a5726ac7faa2fee4ce6e72dd5256c6d95d978a5  ./internal/application/correlation/service.go
 957e9775725bb6f6ea6bbeb0b9689ce3bc0e295d54e1e720882e89fffa709909  ./internal/application/doc.go
 42f7228d7ce64a1e1f132dad9f50c076b4d50f5cc82ef8a72ee39a77113bad99  ./internal/application/edge/metrics.go
@@ -302,7 +305,9 @@ a8f3816f7b27d40362d33fa6999342ccf5a81d4d4d2c469d0ef59a16e7a30f67  ./internal/inf
 0a94b04393e0efe83ffe5145938f42b86621315efb6a6d46c43d04012b4c33f7  ./internal/infrastructure/postgres/lifecycle_store.go
 32267f26332640bfb8c2d4c556367304bec024b21f2e2ae73a71f23d01b251a9  ./internal/infrastructure/postgres/lifecycle_store_test.go
 658dc6f412931c14eaee720e56148868d010a852986d656b98309623c512f26d  ./internal/infrastructure/postgres/migrate.go
-ed6fe84b0876ca1f5c136abfc8f7178287c0974a6ecb2417db0144d4f0f4f50b  ./internal/infrastructure/postgres/migrate_test.go
+357e654fd8603903402eea94e68be532a7c0caaf2602bdf683270df863232fbd  ./internal/infrastructure/postgres/migrate_test.go
+298f51cf9248b7f7207687bdae902ddd207c59ab7fd14061abc88f000e879443  ./internal/infrastructure/postgres/network_correlation_test.go
+d38bd5d5c680a4d5fab40d099a0140fd9b5de933bf125bfacb25de4c23859892  ./internal/infrastructure/postgres/network_store.go
 52fbe1fad2f22e5708c98578b15009a7910b46e1c5054a95702bec5840ab453c  ./internal/infrastructure/postgres/notify_test.go
 e92082b8b87fbc1a600cde1cf1ea9c4332202293c2641ab9e2adfa4e33f1d49c  ./internal/infrastructure/postgres/pgboot.go
 bdee6c18f5ae5c0d8e05d6511dddeed76ba708c09d4b063b57c31e7b2729cc36  ./internal/infrastructure/postgres/policy_check_test.go
@@ -318,7 +323,7 @@ b118fa1a8b780cdae8a815b187a7257dd0570efde34d65ffd4279b7063169057  ./internal/inf
 1a7f4660b2f0cfa23cbebe8c51f1add838da10b25338cc751857ecc03f165587  ./internal/infrastructure/postgres/query_store.go
 1e2273d29244306b160aa6991f5b8d8cb2256bcb33853ed78b98657a841da00e  ./internal/infrastructure/postgres/source_store.go
 3167ac5f431fa80272fd80aa773f4fce80044a58bdd15e4bf326aaec4234ca3d  ./internal/infrastructure/postgres/source_store_test.go
-46e7c3d443c6a2aa3d8603236e2683c37f71cc1b80655ca5ad967f390531f5eb  ./internal/infrastructure/postgres/store.go
+a6f1d49ecfde9553723e9d045cac09d82012d17c5b467a2ef88e9c2f13d80a0c  ./internal/infrastructure/postgres/store.go
 d5878c938bfca45a033c87602cba928d51ff352df692ca4ee9ae3d6610d8d3ec  ./internal/infrastructure/postgres/store_test.go
 a03c0c10cb578f65c1555f326dc57fdab20c2cb43d1dce5ec1cd5bc286dc1cf7  ./internal/infrastructure/postgres/telemetry_store.go
 604a8e1ca7706316a3c1a1feb3541ab6daabf0d82fe1f1583f57d3b97afd5034  ./internal/infrastructure/promclient/client.go
@@ -363,7 +368,9 @@ ebcb7c9fc1be3d93c54d7f1c0fdc4f2ee4f4b2b0e0002c186475253e4947b76d  ./migrations/0
 fb165c9b15dc3e3304d041ce7b4b07cc608046f37c91c46c310dde06735fec10  ./migrations/0019_quality_daily.up.sql
 d2cb5dc505daaf9fab20db0bf5a17fa68ca28362a90b4c7bcb8aefdc8dc5be5a  ./migrations/0020_policy_rollouts.down.sql
 cb4655e6cd227b10560b8775b9695fe2b833f901512897c764b01fc247653994  ./migrations/0020_policy_rollouts.up.sql
-e9480893ed0f4608f11bb2324e80b3c9d2cb645a3a9ff5f041ba6a1788728e8c  ./planning/DEVELOPMENT_LOG.md
+646b9455671e22e2eb65f299edd6aa517255cf93b2efb1084b96df3796319bc6  ./migrations/0021_network_relations.down.sql
+3d3154b4132728a9b103b519737209c33d3d164c412d6cba3da9e14cf13c8c41  ./migrations/0021_network_relations.up.sql
+d63eedba7704c78af11ea832f5f327367ceecb6f6e0c3e2a8db12b743de868b4  ./planning/DEVELOPMENT_LOG.md
 97d2cdb288b1a12f2a3502e5f1856a649ffcddad6ff7f4c9dffddda8d11fc579  ./planning/P0-评审纪要-2026-11-13.md
 f5d479698adb00a8b39e65993a964d411db432456ea12a1b46953b0e39ed35c9  ./planning/P10-P13-Production-Roadmap-2026-11-17.md
 49ebcc355985d9b971cb10d46fc07e01444023fcd1787c50a81634d1d9a73ee9  ./planning/P3-v03-评审材料-2026-11-14.md
@@ -374,7 +381,7 @@ f5d479698adb00a8b39e65993a964d411db432456ea12a1b46953b0e39ed35c9  ./planning/P10
 2b8f06d51c49df92b0e2ca509f4efc248d572159bfe15bf114150edd097ecf2f  ./planning/P8-Production-Correctness-2026-11-15.md
 7e19e65d2a111c7740e6005b667504e30163b5ef2ee15441110837fb45cc57bc  ./planning/P9-Observability-and-Metrics-Center-2026-11-16.md
 4f2936fc5f14de70ac3fdc06c89ac5c2c28603f8e7d3d34bd2f195a1a8967521  ./planning/README.md
-613eadde5e4177df6cfd91cabf17d99cc71947bc140ceac63e02bb3ea42b9645  ./planning/backlog.csv
+e97bf5138ca89ac91e21cd76bbb19f6d7283b5ddd14a8c2dc322db053570b611  ./planning/backlog.csv
 04961b653d8638d86fc62f697c69e31cedd00698b34ff44662db7430e1edebb5  ./planning/defects-P4.md
 d7a27408dc48e9bfe4737baaf019b4d089ed932eb9941eb45c0df3ec1e1a297a  ./planning/risk_register.csv
 788bc0497015c189933c097f4f1b56a8fc31d20026874b04bb07ebed40c80148  ./planning/week_schedule.csv

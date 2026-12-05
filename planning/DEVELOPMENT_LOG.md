@@ -1608,3 +1608,27 @@ P9-CH-01 ClickHouse 归档（INC-007 联动）、P9-INT-01 真实集成（BLOCKE
 - **验证（本地走真实 testcontainers 路径，与 CI 同构）**：postgres 套件 **527s → 21.2s**；
   kafka 套件 **304s → 171.3s**；两套件全绿；空余容器已由 Ryuk 回收。
 - 无生产代码改动；CI 重跑见新提交。
+
+---
+
+## 2026-12-06 · R46：P12-002 DeepFlow 网络关系关联边（fixtures 先行）交付
+
+- **契约与夹具（ARC-002 联调前置）**：`contracts/external/deepflow/v7.2.4/
+  network_relations.example.json`（SYNTHETIC，`schema_version=deepflow.network.v1`，
+  逐条 `source_key/target_key/relation_type/protocol/observed_at`）；解析器
+  `translate.DeepFlowNetworkRelations` 严格校验（未知 schema/缺 cluster/空端点/坏时间
+  均报错），真实样本到位后仅需把拉取源接到同一形状。
+- **拓扑台账（迁移 0021 `network_relations`，schema 20→21）**：`(tenant, cluster, src_uid,
+  dst_uid, relation)` 主键，`first_seen/last_seen/protocol`；`UpsertNetworkRelations` 幂等
+  （last_seen 只前进），`NetworkEdges` 按 `TopologyTTL`（1h）取窗口内边、确定性排序。
+- **图引擎接入**：`correlation.PlanWithEdges`（`Plan` 保留为无网络边）——边连接**两端实体
+  UID 命中的告警对**（同 cluster、告警起点仍在 ±10m 窗），证据 kind=`network_edge`
+  （`relation:src->dst(protocol)`，排序确定）；`CorrelateOnce` 载入 TTL 内边后构图。
+  人工解除复用 P12-003：证据行可查、unlink 恢复原 incident、拆分对被抑制不再自动合。
+- **验证**：引擎单测（网络边合并/证据值/跨集群拒绝/窗口拒绝/无其他证据时不合并）+ 解析器
+  单测（夹具 + 四类严格错误）+ PG 集成 `TestNetworkEdgeCorrelationAndUnlink`（无边不合并→
+  upsert 幂等→合并 1→决策证据含 `calls:uid-a->uid-b(TCP)`→unlink 恢复 derived 链接→
+  再扫描 0 且不复活）+ migrate_test 21；make check 全绿、lint 0、MANIFEST 重生成。
+- **范围说明**：真实 DeepFlow 拓扑拉取（企业版能力）随 **ARC-002** 联调；本任务验收口径为
+  fixtures 先行（网络边证据行 + 人工解除 + fixtures 单测），已满足。至此 **P12-001..011
+  全部 DONE**。

@@ -1,0 +1,21 @@
+{
+  "_note": "SYNTHETIC topology payload (fixtures-first for P12-002). The real DeepFlow sample lands with ARC-002; field names follow the bridge contract style (source_key/target_key/relation_type/observed_at).",
+  "schema_version": "deepflow.network.v1",
+  "cluster_id": "prod-studio",
+  "relations": [
+    {
+      "source_key": "pod-checkout-7f9c2",
+      "target_key": "pod-payments-5d8b1",
+      "relation_type": "calls",
+      "protocol": "TCP",
+      "observed_at": "2026-12-06T00:00:00Z"
+    },
+    {
+      "source_key": "pod-checkout-7f9c2",
+      "target_key": "svc-cart",
+      "relation_type": "depends_on",
+      "protocol": "",
+      "observed_at": "2026-12-06T00:01:00Z"
+    }
+  ]
+}

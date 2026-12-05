@@ -249,7 +249,7 @@ func planReference(nodes []Node) []MergeOp {
 		r := find(pos)
 		components[r] = append(components[r], pos)
 	}
-	return assemble(nodes, order, tokens, components)
+	return assemble(nodes, order, tokens, nil, components)
 }
 
 // TestPlanMatchesPairwiseReference fuzzes deterministic fixtures and requires
@@ -283,5 +283,45 @@ func TestPlanMatchesPairwiseReference(t *testing.T) {
 			t.Fatalf("iter %d: inverted-index plan diverged from pairwise reference\ngot:  %+v\nwant: %+v\nnodes: %+v",
 				iter, got, want, nodes)
 		}
+	}
+}
+
+// P12-002: a DeepFlow topology edge connects two DISTINCT entity UIDs as
+// network evidence; it respects cluster and the alert window, and a merge that
+// has no uid-graph overlap is impossible without it.
+func TestNetworkEdgesConnectDistinctEntities(t *testing.T) {
+	a := mkNode("a", "t1", "c1", "pod", "uid-a", t0, nil, "inc-a", true)
+	b := mkNode("b", "t1", "c1", "pod", "uid-b", t0.Add(5*time.Minute), nil, "inc-b", true)
+	if ops := Plan([]Node{a, b}); len(ops) != 0 {
+		t.Fatalf("merged without topology evidence: %+v", ops)
+	}
+	edge := NetworkEdge{ClusterID: "c1", SrcUID: "uid-a", DstUID: "uid-b", Relation: "calls", Protocol: "TCP", LastSeen: t0}
+	ops := PlanWithEdges([]Node{a, b}, []NetworkEdge{edge})
+	if len(ops) != 1 || ops[0].InstanceID != "b" || ops[0].AnchorIncident != "inc-a" {
+		t.Fatalf("ops = %+v, want b -> inc-a", ops)
+	}
+	found := false
+	for _, ev := range ops[0].Evidence {
+		if ev.Kind == "network_edge" {
+			found = true
+			if ev.Value != "calls:uid-a->uid-b(TCP)" {
+				t.Fatalf("network evidence = %q", ev.Value)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("no network_edge evidence in %+v", ops[0].Evidence)
+	}
+	// Cross-cluster edges must not connect (topology is cluster-scoped).
+	other := edge
+	other.ClusterID = "c2"
+	if ops := PlanWithEdges([]Node{a, b}, []NetworkEdge{other}); len(ops) != 0 {
+		t.Fatalf("cross-cluster edge merged: %+v", ops)
+	}
+	// The ALERT window still applies: starts 20m apart cannot merge.
+	c := mkNode("c", "t1", "c1", "pod", "uid-c", t0.Add(20*time.Minute), nil, "inc-c", true)
+	ac := NetworkEdge{ClusterID: "c1", SrcUID: "uid-a", DstUID: "uid-c", Relation: "calls", LastSeen: t0}
+	if ops := PlanWithEdges([]Node{a, c}, []NetworkEdge{ac}); len(ops) != 0 {
+		t.Fatalf("out-of-window edge merged: %+v", ops)
 	}
 }
