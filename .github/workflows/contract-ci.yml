@@ -44,7 +44,7 @@ jobs:
         with:
           version: v2.15.0
           args: --timeout=5m
-      - run: go test ./...
+      - run: go test -timeout=20m ./...
       # BASE-005 PG integration (Testcontainers; runner provides Docker).
       - run: go test -count=1 -v ./internal/infrastructure/postgres/
       - run: python3 scripts/check_deps.py

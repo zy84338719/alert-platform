@@ -33,7 +33,7 @@ test-e2e:
 	GOWORK=off go test -count=1 -v ./internal/infrastructure/kafka/ ./internal/infrastructure/postgres/
 
 test:
-	GOWORK=off go test ./...
+	GOWORK=off go test -timeout=20m ./...
 
 # BASE-005: PG integration tests. Without ALERT_TEST_PG_DSN they use
 # Testcontainers (needs working Docker); with it they target any disposable

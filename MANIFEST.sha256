@@ -1,9 +1,9 @@
 fee1f5e76cebb8a0fc17feae876c450cb672119395909aeaa65a07700a45e7c4  ./.dockerignore
-b5fa192a4033e6d51e772e7ed451a43180f0b00f2353b3d4c548bab04535d137  ./.github/workflows/contract-ci.yml
+49fc64f3d26650b301f7c6bf857c6ccf1763578e27cc2dc8b664935379e7405a  ./.github/workflows/contract-ci.yml
 30b280c84c2fa57f7ecc8a93cafabcbe386eb2083460b81c299fd11ae218316f  ./.gitignore
 339400077e29a12b56e512f6371d5309cb89f6ffe0e98e30a325288e3c243c7a  ./.hz
 09f522aacf85429179bd744e07edad4446dd66a03410d68e5c258c4785c0551a  ./Dockerfile
-c59aa48bdbdf88f86a46c7bb74a4ca7131fcc7b6105809a96348992ffd489fa9  ./Makefile
+8efa30c402ef18a5cbf9f3f52031be5c25d25bf9683b740fde68385708c192f3  ./Makefile
 cba1f6ea7c9cd7be153d81d017d72221345d7521bc45d2d4a3d593b60008558a  ./README.md
 ac54814d1a847a2fedae4ffed080caf926c16249827f3ec120226b5bcd990a9a  ./buf.gen.yaml
 10ec87ee3eda5c675247b1baae512c2079807eefdeadeb15b80cee4df604d4cf  ./buf.yaml
@@ -326,7 +326,7 @@ d378aafd13b92d815e71cf3152b980a47c47f9c11cdf00d137a4380775077952  ./internal/inf
 33648f3b1245562b96ba90fe2e0b2176d454e06feaa8dddfa3cff5bf01915f9b  ./internal/infrastructure/sseclient/client.go
 d994d996e30d345f347551d0805e9809b94c07db989dac428153115e6c3dbc38  ./internal/infrastructure/sseclient/client_test.go
 c478962332b7278fd0de87e9129726020074ebda083fb3998f416718ad67a065  ./internal/infrastructure/sseclient/metrics.go
-ca48239e5c9a7a74db1cb5a2cadddbc435029d62826ab8046d79cc5d488e35ef  ./internal/infrastructure/testenv/testenv.go
+8efea0a471f23c1ea8a77faf2ba6b536c197515cbb731ad7bbdc8685d5f25db7  ./internal/infrastructure/testenv/testenv.go
 eea0819d2ee4c8203e9b97c5da6442926b31e5dbda189e9aaa8f457b925c6112  ./internal/infrastructure/wal/wal.go
 3743ea8645c5bdd58c9a92c62c90a1dfddde6ca204298e5b1f33f656e0389416  ./internal/infrastructure/wal/wal_test.go
 52ba27fb1b6be99b83748f3111970c89f807c38d3af6364e1b25bb923226e5f0  ./migrations/0001_initial.up.sql
@@ -363,7 +363,7 @@ ebcb7c9fc1be3d93c54d7f1c0fdc4f2ee4f4b2b0e0002c186475253e4947b76d  ./migrations/0
 fb165c9b15dc3e3304d041ce7b4b07cc608046f37c91c46c310dde06735fec10  ./migrations/0019_quality_daily.up.sql
 d2cb5dc505daaf9fab20db0bf5a17fa68ca28362a90b4c7bcb8aefdc8dc5be5a  ./migrations/0020_policy_rollouts.down.sql
 cb4655e6cd227b10560b8775b9695fe2b833f901512897c764b01fc247653994  ./migrations/0020_policy_rollouts.up.sql
-8d2d58f81c2980fc1be07de8a655547b1c4cdd9c78b244f4225e1875b3964513  ./planning/DEVELOPMENT_LOG.md
+e9480893ed0f4608f11bb2324e80b3c9d2cb645a3a9ff5f041ba6a1788728e8c  ./planning/DEVELOPMENT_LOG.md
 97d2cdb288b1a12f2a3502e5f1856a649ffcddad6ff7f4c9dffddda8d11fc579  ./planning/P0-评审纪要-2026-11-13.md
 f5d479698adb00a8b39e65993a964d411db432456ea12a1b46953b0e39ed35c9  ./planning/P10-P13-Production-Roadmap-2026-11-17.md
 49ebcc355985d9b971cb10d46fc07e01444023fcd1787c50a81634d1d9a73ee9  ./planning/P3-v03-评审材料-2026-11-14.md

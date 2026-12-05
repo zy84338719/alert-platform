@@ -1591,3 +1591,20 @@ P9-CH-01 ClickHouse 归档（INC-007 联动）、P9-INT-01 真实集成（BLOCKE
 - **backlog 收口**：P12-011 DONE；P12 仅余 **P12-002**（DeepFlow 网络证据边，dep ARC-002
   真实样本，属外部输入阻塞，fixtures 先行留待联调）。
 - 验证：控制台 JS 语法检查、门禁全绿（make check / lint / MANIFEST 重生成）。
+
+---
+
+## 2026-12-06 · R45：CI 修复 —— 集成测试共享容器（postgres 套件撞 600s 默认超时）
+
+- **现象**：`6899df1` 的 CI verify 红：`internal/infrastructure/postgres` 以 **600.18s** 超时
+  （`go test` 默认 10m），goroutine dump 停在 `testenv.StartPostgres → probeOrSkip`。P12 新增的
+  约 10 个 PG 集成测试叠加「每个测试新起一个 postgres 容器」的旧模式后越过上限。
+- **修复（`internal/infrastructure/testenv`）**：
+  - **PG**：进程级共享一个 `postgres:16-alpine` 容器（`sync.Once`），每个测试仍用
+    `externalPostgres` 创建/删除**独立数据库**（隔离不变）；容器由 Testcontainers 的 Ryuk
+    在进程退出时回收（不再逐测试 Terminate）。
+  - **Kafka**：同样共享一个 broker（R21 起测试已用唯一 topic/group 隔离，无杀容器依赖）。
+  - `Makefile`：`go test -timeout=20m ./...` 作为增长余量（真正的耗时修复是共享容器）。
+- **验证（本地走真实 testcontainers 路径，与 CI 同构）**：postgres 套件 **527s → 21.2s**；
+  kafka 套件 **304s → 171.3s**；两套件全绿；空余容器已由 Ryuk 回收。
+- 无生产代码改动；CI 重跑见新提交。
