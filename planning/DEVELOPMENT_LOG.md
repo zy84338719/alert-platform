@@ -1474,3 +1474,22 @@ P9-CH-01 ClickHouse 归档（INC-007 联动）、P9-INT-01 真实集成（BLOCKE
   REGEX_NOT_IN、NEQ/EQ、未知 op；服务级夹具覆盖五类问题与过期静默豁免、错误传播）+
   PG `TestPolicyCheckLocatesIssues`（真实行 + 直插 SQL 脏行，逐项定位）+ API 契约测试
   （401/403/200）；make check 全绿、lint 0、MANIFEST 重生成。
+
+---
+
+## 2026-12-06 · R40：P12-009 关联降噪效果对比交付
+
+- **`internal/application/quality`（P12-008/009 的载体）**：`Noise` 在同一窗口计算
+  「带关联现状 vs 1:1 基线」——基线定义=无关联时每个 firing 告警自成一个 incident、
+  一条默认渠道通知（预 INC-002 模型）。输出 `alerts_firing / incidents /
+  incident_reduction_rate / notifications_total / notifications_suppressed /
+  notification_reduction_rate`；费率保留 4 位小数，基线为 0 → 0，**负值保留**（>1:1 是
+  流水线异常信号，不掩盖）。
+- **数据源**：`alert_transitions`（窗口内 firing DISTINCT 实例数、含 firing 的 DISTINCT
+  incident 数，走索引列）、`notification_outbox`（窗口内总量与 suppressed）；窗口/租户隔离
+  由 SQL 参数保证。
+- **API**：`GET /policies/v1/quality/noise?from=&to=`（手写运维面，`policies:read`；
+  RFC3339，默认最近 24h，窗口上限 7d；400/401/403/503）。
+- **验证**：单测（费率四例含负值/零基线、窗口校验与默认值）+ PG
+  `TestQualityNoiseReport`（3 告警→2 incident=0.3333、通知 3 条 1 静默、空窗与跨租户归零）
+  + API 契约（401/403/400/200）；make check 全绿、lint 0、MANIFEST 重生成。

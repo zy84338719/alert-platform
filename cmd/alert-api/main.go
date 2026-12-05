@@ -27,6 +27,7 @@ import (
 	"github.com/example/alert-platform/internal/application/policymgmt"
 	"github.com/example/alert-platform/internal/application/policycheck"
 	"github.com/example/alert-platform/internal/application/policysim"
+	"github.com/example/alert-platform/internal/application/quality"
 	"github.com/example/alert-platform/internal/application/query"
 	"github.com/example/alert-platform/internal/application/sourcereg"
 	"github.com/example/alert-platform/internal/infrastructure/clickhouse"
@@ -77,6 +78,7 @@ func main() {
 	// P12-005: policy simulator (read-only replay over event history).
 	httpv1.SetPolicySimulator(policysim.NewService(postgres.NewPolicyStore(pool), queryStore, postgres.NewStore(pool)).Simulate)
 	httpv1.SetPolicyValidator(policycheck.NewService(postgres.NewPolicyStore(pool)).Validate)
+	httpv1.SetPolicyNoise(quality.NewService(queryStore).Noise)
 	httpv1.SetQuerySvc(query.NewService(queryStore))
 	// P9-CH-01: history reads hit PG inside the retention window and the
 	// ClickHouse archive beyond it (nil archive = PG-only).
@@ -135,6 +137,7 @@ func main() {
 		httpv1.RegisterPolicyRevisionsAPI(h)
 		httpv1.RegisterPolicySimAPI(h)
 		httpv1.RegisterPolicyCheckAPI(h)
+		httpv1.RegisterPolicyQualityAPI(h)
 		httpv1.SetOpsStore(postgres.NewStore(pool))
 		httpv1.SetEdgeAPIKey(cfg.EdgeAPIKey)
 		httpv1.RegisterPlatformAPI(h)
