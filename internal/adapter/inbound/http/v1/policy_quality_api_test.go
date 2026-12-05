@@ -31,7 +31,7 @@ func TestPolicyQualityAPI(t *testing.T) {
 	t.Cleanup(func() { SetAuthn(nil); SetPolicyNoise(nil) })
 
 	h := server.Default(server.WithHostPorts(":0"))
-	RegisterPolicyQualityAPI(h)
+	h.GET("/policies/v1/quality/noise", GetQualityNoise)
 	get := func(path, token string) int {
 		var opts []ut.Header
 		if token != "" {

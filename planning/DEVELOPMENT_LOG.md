@@ -1543,3 +1543,26 @@ P9-CH-01 ClickHouse 归档（INC-007 联动）、P9-INT-01 真实集成（BLOCKE
   PG 包全量回归绿；make check 全绿、lint 0、MANIFEST 重生成。
 - **drill 踩坑**：ingest 身份绑定会用**来源注册表的 cluster 覆盖**事件 cluster（安全设计），
   drill 来源必须播种空 cluster 才能按事件自带 cluster 测选择器。
+
+---
+
+## 2026-12-06 · R43：P12-010 治理与质量 API IDL 化交付
+
+- **10 个端点入 proto（`proto/alert/policy/v1/policy.proto`）**：ListPolicyRevisions /
+  SimulatePolicy / ValidatePolicies / ListRollouts / SetRollout / DeleteRollout /
+  PreviewRollout / GetQualityNoise / ListQualityDaily / RollupQualityDaily——路径与旧手写
+  版本逐一相同（无客户端迁移），请求/响应消息全部 IDL 化（revision 的 snapshot/diff 用
+  `google.protobuf.Struct`，时间统一 Timestamp），`make idl-generate` + `make idl-hz`
+  生成 router/middleware/处理器存根（hz 工具链基线零漂移实测）。
+- **处理器实现**：在生成存根上实现全部逻辑（沿用仓库既定「GET 参数显式读取」风格），
+  权限口径与 P10-007 一致（read=policies:read、写=policies:write、channel 历史=
+  channels:read；rollout set/clear 落审计），错误走统一 `mw` 信封（`bindReq`/`failOn`/
+  `failBadRequest`），响应为 proto JSON。
+- **收敛**：删除 5 个手写路由文件（policy_revisions_api/policy_sim_api/policy_check_api/
+  policy_quality_api/policy_rollout_api），hook 变量与 setter 收敛到 `ops_hooks.go`，
+  cmd 只保留 Set* 装配（路由由 GeneratedRegister 统一挂载）。
+- **验证**：`make idl-generate` 稳定、`make idl-drift` 无漂移、`buf lint/build` 通过；
+  v1/router 测试全绿（6 个 API 契约测试改挂 IDL 处理器后全过：401/403/400/404/200 矩阵）；
+  **`scripts/drill_policy_rollout.sh` 换 IDL 路由后五阶段复跑 PASS**；lint 0。
+- 备注：治理/质量端点错误体从手写裸 JSON 切换为平台统一信封（IDL 化的目的；控制台消费面
+  在 P12-011 对齐），成功响应字段名沿用 proto snake_case。

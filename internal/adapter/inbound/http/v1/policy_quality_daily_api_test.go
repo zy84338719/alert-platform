@@ -31,7 +31,8 @@ func TestPolicyQualityDailyAPI(t *testing.T) {
 	t.Cleanup(func() { SetAuthn(nil); SetPolicyDailyList(nil); SetPolicyDailyRollup(nil) })
 
 	h := server.Default(server.WithHostPorts(":0"))
-	RegisterPolicyQualityAPI(h)
+	h.GET("/policies/v1/quality/daily", ListQualityDaily)
+	h.POST("/policies/v1/quality/rollup", RollupQualityDaily)
 	do := func(method, path, token string) int {
 		var opts []ut.Header
 		if token != "" {

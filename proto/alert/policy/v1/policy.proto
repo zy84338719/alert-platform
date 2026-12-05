@@ -2,6 +2,8 @@ syntax = "proto3";
 package alert.policy.v1;
 option go_package = "github.com/example/alert-platform/gen/go/alert/policy/v1;policyv1";
 import "google/protobuf/duration.proto";
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
 import "api/api.proto";
 
 message LabelMatcher {
@@ -48,6 +50,167 @@ message SetRouteEnabledResponse {
   uint64 version = 2;
 }
 
+
+// --- P12-010: governance / simulation / quality surfaces (IDL-ized) ---
+
+message ListPolicyRevisionsRequest {
+  string object_type = 1 [(api.query) = "object_type"];
+  string object_id = 2 [(api.query) = "object_id"];
+  int32 limit = 3 [(api.query) = "limit"];
+}
+message PolicyRevision {
+  string revision_id = 1;
+  string object_type = 2;
+  string object_id = 3;
+  int64 version = 4;
+  string action = 5;
+  string actor = 6;
+  google.protobuf.Timestamp created_at = 7;
+  google.protobuf.Struct snapshot = 8;
+  google.protobuf.Struct diff = 9;
+}
+message ListPolicyRevisionsResponse { repeated PolicyRevision revisions = 1; }
+
+message SimulatePolicyRequest {
+  string from = 1;  // RFC3339; default to-1h
+  string to = 2;    // RFC3339; default now
+  int32 limit = 3;
+}
+message SimulatedReceiver {
+  string channel_id = 1;
+  string receiver_id = 2;
+  bool send_resolved = 3;
+}
+message SimulatedDecision {
+  string event_id = 1;
+  google.protobuf.Timestamp occurred_at = 2;
+  string alert_name = 3;
+  string severity = 4;
+  string cluster_id = 5;
+  string notification_type = 6;
+  int64 policy_version = 7;
+  bool matched_route = 8;
+  string silenced_by = 9;
+  repeated SimulatedReceiver receivers = 10;
+}
+message EscalationPreviewItem {
+  string incident_id = 1;
+  google.protobuf.Timestamp created_at = 2;
+  int32 stage = 3;
+}
+message SimulatePolicyResponse {
+  string rule_version = 1;
+  google.protobuf.Timestamp from = 2;
+  google.protobuf.Timestamp to = 3;
+  int32 evaluated = 4;
+  int32 skipped = 5;
+  int32 route_count = 6;
+  int32 silence_count = 7;
+  repeated SimulatedDecision decisions = 8;
+  repeated EscalationPreviewItem escalation_preview = 9;
+}
+
+message PolicyIssue {
+  string severity = 1;
+  string code = 2;
+  string object_type = 3;
+  string object_id = 4;
+  string message = 5;
+  string related_type = 6;
+  string related_id = 7;
+}
+message ValidatePoliciesRequest {}
+message ValidatePoliciesResponse {
+  string rule_version = 1;
+  int32 routes = 2;
+  int32 silences = 3;
+  int32 channels = 4;
+  int32 errors = 5;
+  int32 warnings = 6;
+  repeated PolicyIssue issues = 7;
+}
+
+message PolicyRollout {
+  string tenant_id = 1;
+  string policy_id = 2;
+  string stage = 3;
+  repeated string clusters = 4;
+  repeated string sources = 5;
+  int32 percent = 6;
+  int64 version = 7;
+  string actor = 8;
+  google.protobuf.Timestamp updated_at = 9;
+}
+message ListRolloutsRequest {}
+message ListRolloutsResponse { repeated PolicyRollout rollouts = 1; }
+message SetRolloutRequest {
+  string policy_id = 1;
+  string stage = 2;
+  repeated string clusters = 3;
+  repeated string sources = 4;
+  int32 percent = 5;
+}
+message SetRolloutResponse { PolicyRollout rollout = 1; }
+message DeleteRolloutRequest { string policy_id = 1 [(api.path) = "policy_id"]; }
+message DeleteRolloutResponse { string status = 1; }
+message PreviewRolloutRequest {
+  string policy_id = 1 [(api.path) = "policy_id"];
+  string from = 2 [(api.query) = "from"];
+  string to = 3 [(api.query) = "to"];
+}
+message PreviewRolloutResponse {
+  string policy_id = 1;
+  string stage = 2;
+  int32 percent = 3;
+  int32 matched = 4;
+  int32 selected = 5;
+  repeated string sample_ids = 6;
+}
+
+message GetQualityNoiseRequest {
+  string from = 1 [(api.query) = "from"];
+  string to = 2 [(api.query) = "to"];
+}
+message GetQualityNoiseResponse {
+  string rule_version = 1;
+  google.protobuf.Timestamp from = 2;
+  google.protobuf.Timestamp to = 3;
+  int32 alerts_firing = 4;
+  int32 baseline_incidents = 5;
+  int32 incidents = 6;
+  double incident_reduction_rate = 7;
+  int32 baseline_notifications = 8;
+  int32 notifications_total = 9;
+  int32 notifications_suppressed = 10;
+  double notification_reduction_rate = 11;
+}
+message QualityDailyRow {
+  string tenant_id = 1;
+  string day = 2;
+  string rule_version = 3;
+  int32 firing_transitions = 4;
+  int32 distinct_fingerprints = 5;
+  double repeat_rate = 6;
+  int32 incidents_created = 7;
+  int32 incidents_acked = 8;
+  double unacked_rate = 9;
+  int64 mtta_seconds = 10;
+  int32 incidents_closed = 11;
+  int64 mttr_seconds = 12;
+  int32 notifications_total = 13;
+  int32 notifications_suppressed = 14;
+  double suppress_rate = 15;
+  double false_positive_rate = 16;
+  google.protobuf.Timestamp computed_at = 17;
+}
+message ListQualityDailyRequest {
+  string from = 1 [(api.query) = "from"];
+  string to = 2 [(api.query) = "to"];
+}
+message ListQualityDailyResponse { repeated QualityDailyRow days = 1; }
+message RollupQualityDailyRequest { string day = 1 [(api.query) = "day"]; }
+message RollupQualityDailyResponse { QualityDailyRow day = 1; }
+
 service PolicyService {
   rpc CreateRoute(CreateRouteRequest) returns (CreateRouteResponse) {
     option (api.post) = "/policies/v1/routes";
@@ -57,5 +220,36 @@ service PolicyService {
   }
   rpc SetRouteEnabled(SetRouteEnabledRequest) returns (SetRouteEnabledResponse) {
     option (api.post) = "/policies/v1/routes/{policy_id}/set-enabled";
+  }
+  // P12-010: governance, simulation and quality endpoints (IDL-ized).
+  rpc ListPolicyRevisions(ListPolicyRevisionsRequest) returns (ListPolicyRevisionsResponse) {
+    option (api.get) = "/policies/v1/revisions";
+  }
+  rpc SimulatePolicy(SimulatePolicyRequest) returns (SimulatePolicyResponse) {
+    option (api.post) = "/policies/v1/simulate";
+  }
+  rpc ValidatePolicies(ValidatePoliciesRequest) returns (ValidatePoliciesResponse) {
+    option (api.get) = "/policies/v1/validate";
+  }
+  rpc ListRollouts(ListRolloutsRequest) returns (ListRolloutsResponse) {
+    option (api.get) = "/policies/v1/rollouts";
+  }
+  rpc SetRollout(SetRolloutRequest) returns (SetRolloutResponse) {
+    option (api.post) = "/policies/v1/rollouts";
+  }
+  rpc DeleteRollout(DeleteRolloutRequest) returns (DeleteRolloutResponse) {
+    option (api.delete) = "/policies/v1/rollouts/{policy_id}";
+  }
+  rpc PreviewRollout(PreviewRolloutRequest) returns (PreviewRolloutResponse) {
+    option (api.get) = "/policies/v1/rollouts/{policy_id}/preview";
+  }
+  rpc GetQualityNoise(GetQualityNoiseRequest) returns (GetQualityNoiseResponse) {
+    option (api.get) = "/policies/v1/quality/noise";
+  }
+  rpc ListQualityDaily(ListQualityDailyRequest) returns (ListQualityDailyResponse) {
+    option (api.get) = "/policies/v1/quality/daily";
+  }
+  rpc RollupQualityDaily(RollupQualityDailyRequest) returns (RollupQualityDailyResponse) {
+    option (api.post) = "/policies/v1/quality/rollup";
   }
 }

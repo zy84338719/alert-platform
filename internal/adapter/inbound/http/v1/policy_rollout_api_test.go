@@ -43,7 +43,10 @@ func TestPolicyRolloutAPI(t *testing.T) {
 	t.Cleanup(func() { SetAuthn(nil); SetRolloutHooks(nil, nil, nil, nil) })
 
 	h := server.Default(server.WithHostPorts(":0"))
-	RegisterPolicyRolloutAPI(h)
+	h.GET("/policies/v1/rollouts", ListRollouts)
+	h.POST("/policies/v1/rollouts", SetRollout)
+	h.DELETE("/policies/v1/rollouts/:policy_id", DeleteRollout)
+	h.GET("/policies/v1/rollouts/:policy_id/preview", PreviewRollout)
 	do := func(method, path, token, body string) int {
 		var opts []ut.Header
 		opts = append(opts, ut.Header{Key: "Content-Type", Value: "application/json"})

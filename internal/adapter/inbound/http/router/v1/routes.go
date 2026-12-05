@@ -73,13 +73,28 @@ func registerPolicy(r *server.Hertz) {
 		_policies := root.Group("/policies", _policiesMw()...)
 		{
 			_v1 := _policies.Group("/v1", _v1Mw()...)
+			_v1.GET("/revisions", append(_listpolicyrevisionsMw(), v1.ListPolicyRevisions)...)
+			_v1.GET("/rollouts", append(_listrolloutsMw(), v1.ListRollouts)...)
+			_rollouts := _v1.Group("/rollouts", _rolloutsMw()...)
+			_rollouts.DELETE("/:policy_id", append(_deleterolloutMw(), v1.DeleteRollout)...)
+			__7bpolicy_id_7d := _rollouts.Group("/:policy_id", __7bpolicy_id_7dMw()...)
+			__7bpolicy_id_7d.GET("/preview", append(_previewrolloutMw(), v1.PreviewRollout)...)
+			_v1.POST("/rollouts", append(_setrolloutMw(), v1.SetRollout)...)
 			_v1.GET("/routes", append(_listroutesMw(), v1.ListRoutes)...)
 			_routes := _v1.Group("/routes", _routesMw()...)
 			{
-				__7bpolicy_id_7d := _routes.Group("/:policy_id", __7bpolicy_id_7dMw()...)
-				__7bpolicy_id_7d.POST("/set-enabled", append(_setrouteenabledMw(), v1.SetRouteEnabled)...)
+				__7bpolicy_id_7d0 := _routes.Group("/:policy_id", __7bpolicy_id_7d0Mw()...)
+				__7bpolicy_id_7d0.POST("/set-enabled", append(_setrouteenabledMw(), v1.SetRouteEnabled)...)
 			}
 			_v1.POST("/routes", append(_createrouteMw(), v1.CreateRoute)...)
+			_v1.POST("/simulate", append(_simulatepolicyMw(), v1.SimulatePolicy)...)
+			_v1.GET("/validate", append(_validatepoliciesMw(), v1.ValidatePolicies)...)
+			{
+				_quality := _v1.Group("/quality", _qualityMw()...)
+				_quality.GET("/daily", append(_listqualitydailyMw(), v1.ListQualityDaily)...)
+				_quality.GET("/noise", append(_getqualitynoiseMw(), v1.GetQualityNoise)...)
+				_quality.POST("/rollup", append(_rollupqualitydailyMw(), v1.RollupQualityDaily)...)
+			}
 		}
 	}
 }

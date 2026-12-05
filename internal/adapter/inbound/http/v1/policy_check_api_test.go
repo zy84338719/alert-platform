@@ -26,7 +26,7 @@ func TestPolicyCheckAPI(t *testing.T) {
 	t.Cleanup(func() { SetAuthn(nil); SetPolicyValidator(nil) })
 
 	h := server.Default(server.WithHostPorts(":0"))
-	RegisterPolicyCheckAPI(h)
+	h.GET("/policies/v1/validate", ValidatePolicies)
 
 	if w := ut.PerformRequest(h.Engine, http.MethodGet, "/policies/v1/validate", nil); w.Code != http.StatusUnauthorized {
 		t.Fatalf("anonymous = %d, want 401", w.Code)

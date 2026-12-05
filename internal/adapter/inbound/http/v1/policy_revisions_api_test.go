@@ -30,7 +30,7 @@ func TestPolicyRevisionsAPI(t *testing.T) {
 	t.Cleanup(func() { SetAuthn(nil); SetPolicyRevisionList(nil) })
 
 	h := server.Default(server.WithHostPorts(":0"))
-	RegisterPolicyRevisionsAPI(h)
+	h.GET("/policies/v1/revisions", ListPolicyRevisions)
 	const objID = "11111111-1111-1111-1111-111111111111"
 
 	get := func(path, token string) *ut.ResponseRecorder {

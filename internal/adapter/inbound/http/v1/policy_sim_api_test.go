@@ -36,7 +36,7 @@ func TestPolicySimAPI(t *testing.T) {
 	t.Cleanup(func() { SetAuthn(nil); SetPolicySimulator(nil) })
 
 	h := server.Default(server.WithHostPorts(":0"))
-	RegisterPolicySimAPI(h)
+	h.POST("/policies/v1/simulate", SimulatePolicy)
 	post := func(body, token string) int {
 		var opts []ut.Header
 		opts = append(opts, ut.Header{Key: "Content-Type", Value: "application/json"})

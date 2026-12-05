@@ -260,3 +260,68 @@ func _listhistorytransitionsMw() []app.HandlerFunc {
 	// your code...
 	return nil
 }
+
+func _listpolicyrevisionsMw() []app.HandlerFunc {
+	// your code...
+	return nil
+}
+
+func _rolloutsMw() []app.HandlerFunc {
+	// your code...
+	return nil
+}
+
+func _listrolloutsMw() []app.HandlerFunc {
+	// your code...
+	return nil
+}
+
+func _deleterolloutMw() []app.HandlerFunc {
+	// your code...
+	return nil
+}
+
+func _previewrolloutMw() []app.HandlerFunc {
+	// your code...
+	return nil
+}
+
+func _setrolloutMw() []app.HandlerFunc {
+	// your code...
+	return nil
+}
+
+func __7bpolicy_id_7d0Mw() []app.HandlerFunc {
+	// your code...
+	return nil
+}
+
+func _simulatepolicyMw() []app.HandlerFunc {
+	// your code...
+	return nil
+}
+
+func _validatepoliciesMw() []app.HandlerFunc {
+	// your code...
+	return nil
+}
+
+func _qualityMw() []app.HandlerFunc {
+	// your code...
+	return nil
+}
+
+func _listqualitydailyMw() []app.HandlerFunc {
+	// your code...
+	return nil
+}
+
+func _getqualitynoiseMw() []app.HandlerFunc {
+	// your code...
+	return nil
+}
+
+func _rollupqualitydailyMw() []app.HandlerFunc {
+	// your code...
+	return nil
+}

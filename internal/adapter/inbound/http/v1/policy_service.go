@@ -5,15 +5,23 @@ package v1
 
 import (
 	"context"
+	"strconv"
+	"time"
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/protocol/consts"
+	"github.com/google/uuid"
 
 	v1 "github.com/example/alert-platform/gen/go/alert/policy/v1"
 	"github.com/example/alert-platform/internal/application/authn"
 	"github.com/example/alert-platform/internal/application/policymgmt"
+	"github.com/example/alert-platform/internal/application/quality"
+	"github.com/example/alert-platform/internal/application/rollout"
 	mw "github.com/oekit/middleware"
+	ekiterrors "github.com/oekit/pkg/errors"
 	"google.golang.org/protobuf/types/known/durationpb"
+	"google.golang.org/protobuf/types/known/structpb"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // PolicySvc is bound by cmd wiring; nil fails closed (503).
@@ -123,4 +131,410 @@ func SetRouteEnabled(ctx context.Context, c *app.RequestContext) {
 	audit(ctx, id.TenantID, id.ActorID, "route.set_enabled", "policy", req.GetPolicyId(),
 		map[string]any{"enabled": req.GetEnabled(), "version": version})
 	c.JSON(consts.StatusOK, &v1.SetRouteEnabledResponse{PolicyId: req.GetPolicyId(), Version: uint64(version)})
+}
+
+// --- P12-010: governance / simulation / quality handlers (IDL-ized). ---
+
+// ListPolicyRevisions lists one policy object's revision history (P12-004).
+// @router /policies/v1/revisions [GET]
+func ListPolicyRevisions(ctx context.Context, c *app.RequestContext) {
+	objectType := string(c.Query("object_type"))
+	var perm string
+	switch objectType {
+	case "route", "silence":
+		perm = authn.PermPoliciesRead
+	case "channel":
+		perm = authn.PermChannelsRead
+	default:
+		failBadRequest(ctx, c, errString("object_type must be route|silence|channel"))
+		return
+	}
+	id, ok := requirePerm(ctx, c, perm)
+	if !ok {
+		return
+	}
+	objectID := string(c.Query("object_id"))
+	if _, err := uuid.Parse(objectID); err != nil {
+		failBadRequest(ctx, c, errString("object_id must be a UUID"))
+		return
+	}
+	limit := 50
+	if n, err := strconv.Atoi(string(c.Query("limit"))); err == nil && n > 0 {
+		limit = n
+	}
+	if PolicyRevisionList == nil {
+		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(50306, 503, "policy revisions not wired"))
+		return
+	}
+	rows, err := PolicyRevisionList(ctx, id.TenantID, objectType, objectID, limit)
+	if err != nil {
+		failBadRequest(ctx, c, err)
+		return
+	}
+	resp := &v1.ListPolicyRevisionsResponse{Revisions: make([]*v1.PolicyRevision, 0, len(rows))}
+	for _, row := range rows {
+		rev := &v1.PolicyRevision{
+			RevisionId: strOf(row["revision_id"]), ObjectType: strOf(row["object_type"]),
+			ObjectId: strOf(row["object_id"]), Action: strOf(row["action"]),
+			Actor: strOf(row["actor"]), Version: int64Of(row["version"]),
+			Snapshot: structOrNil(row["snapshot"]), Diff: structOrNil(row["diff"]),
+		}
+		if t, err := time.Parse(time.RFC3339, strOf(row["created_at"])); err == nil {
+			rev.CreatedAt = timestamppb.New(t)
+		}
+		resp.Revisions = append(resp.Revisions, rev)
+	}
+	c.JSON(consts.StatusOK, resp)
+}
+
+// SimulatePolicy replays a historical window under the current policies
+// (P12-005): zero side effects.
+// @router /policies/v1/simulate [POST]
+func SimulatePolicy(ctx context.Context, c *app.RequestContext) {
+	var req v1.SimulatePolicyRequest
+	if !bindReq(ctx, c, &req) {
+		return
+	}
+	id, ok := requirePerm(ctx, c, authn.PermPoliciesRead)
+	if !ok {
+		return
+	}
+	if PolicySimulator == nil {
+		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(50306, 503, "policy simulator not wired"))
+		return
+	}
+	from, okF := parseRFC3339(req.GetFrom())
+	to, okT := parseRFC3339(req.GetTo())
+	if !okF || !okT {
+		failBadRequest(ctx, c, errString("from/to must be RFC3339"))
+		return
+	}
+	report, err := PolicySimulator(ctx, id.TenantID, from, to, int(req.GetLimit()))
+	if err != nil {
+		failBadRequest(ctx, c, err)
+		return
+	}
+	resp := &v1.SimulatePolicyResponse{
+		RuleVersion: report.RuleVersion,
+		From:        timestamppb.New(report.From), To: timestamppb.New(report.To),
+		Evaluated: int32(report.Evaluated), Skipped: int32(report.Skipped),
+		RouteCount: int32(report.RouteCount), SilenceCount: int32(report.SilenceCount),
+	}
+	for _, d := range report.Decisions {
+		sd := &v1.SimulatedDecision{
+			EventId: d.EventID, OccurredAt: timestamppb.New(d.OccurredAt),
+			AlertName: d.AlertName, Severity: d.Severity, ClusterId: d.ClusterID,
+			NotificationType: d.NotificationType, PolicyVersion: d.PolicyVersion,
+			MatchedRoute: d.MatchedRoute, SilencedBy: d.SilencedBy,
+		}
+		for _, rcv := range d.Receivers {
+			sd.Receivers = append(sd.Receivers, &v1.SimulatedReceiver{
+				ChannelId: rcv.ChannelID, ReceiverId: rcv.ReceiverID, SendResolved: rcv.SendResolved,
+			})
+		}
+		resp.Decisions = append(resp.Decisions, sd)
+	}
+	for _, e := range report.Escalation {
+		resp.EscalationPreview = append(resp.EscalationPreview, &v1.EscalationPreviewItem{
+			IncidentId: e.IncidentID, CreatedAt: timestamppb.New(e.CreatedAt), Stage: int32(e.Stage),
+		})
+	}
+	c.JSON(consts.StatusOK, resp)
+}
+
+// ValidatePolicies runs the batch policy linter (P12-006).
+// @router /policies/v1/validate [GET]
+func ValidatePolicies(ctx context.Context, c *app.RequestContext) {
+	id, ok := requirePerm(ctx, c, authn.PermPoliciesRead)
+	if !ok {
+		return
+	}
+	if PolicyValidator == nil {
+		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(50306, 503, "policy validator not wired"))
+		return
+	}
+	report, err := PolicyValidator(ctx, id.TenantID)
+	if err != nil {
+		mw.Fail(ctx, c, err)
+		return
+	}
+	resp := &v1.ValidatePoliciesResponse{
+		RuleVersion: report.RuleVersion,
+		Routes:      int32(report.Checked.Routes), Silences: int32(report.Checked.Silences),
+		Channels: int32(report.Checked.Channels),
+		Errors:   int32(report.Errors), Warnings: int32(report.Warnings),
+		Issues: make([]*v1.PolicyIssue, 0, len(report.Issues)),
+	}
+	for _, is := range report.Issues {
+		resp.Issues = append(resp.Issues, &v1.PolicyIssue{
+			Severity: is.Severity, Code: is.Code, ObjectType: is.ObjectType,
+			ObjectId: is.ObjectID, Message: is.Message,
+			RelatedType: is.RelatedType, RelatedId: is.RelatedID,
+		})
+	}
+	c.JSON(consts.StatusOK, resp)
+}
+
+// ListRollouts lists the tenant's rollout gates (P12-007).
+// @router /policies/v1/rollouts [GET]
+func ListRollouts(ctx context.Context, c *app.RequestContext) {
+	id, ok := requirePerm(ctx, c, authn.PermPoliciesRead)
+	if !ok {
+		return
+	}
+	if RolloutList == nil {
+		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(50306, 503, "rollouts not wired"))
+		return
+	}
+	rows, err := RolloutList(ctx, id.TenantID)
+	if err != nil {
+		mw.Fail(ctx, c, err)
+		return
+	}
+	resp := &v1.ListRolloutsResponse{Rollouts: make([]*v1.PolicyRollout, 0, len(rows))}
+	for _, ro := range rows {
+		resp.Rollouts = append(resp.Rollouts, rolloutToProto(ro))
+	}
+	c.JSON(consts.StatusOK, resp)
+}
+
+// SetRollout creates/updates a route's rollout gate.
+// @router /policies/v1/rollouts [POST]
+func SetRollout(ctx context.Context, c *app.RequestContext) {
+	var req v1.SetRolloutRequest
+	if !bindReq(ctx, c, &req) {
+		return
+	}
+	id, ok := requirePerm(ctx, c, authn.PermPoliciesWrite)
+	if !ok {
+		return
+	}
+	if RolloutUpsert == nil {
+		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(50306, 503, "rollouts not wired"))
+		return
+	}
+	if _, err := uuid.Parse(req.GetPolicyId()); err != nil {
+		failBadRequest(ctx, c, errString("policy_id must be a UUID"))
+		return
+	}
+	ro := &rollout.Rollout{
+		TenantID: id.TenantID, PolicyID: req.GetPolicyId(), Stage: req.GetStage(),
+		Clusters: req.GetClusters(), Sources: req.GetSources(), Percent: int(req.GetPercent()),
+	}
+	if err := rollout.Validate(*ro); err != nil {
+		failBadRequest(ctx, c, err)
+		return
+	}
+	saved, err := RolloutUpsert(ctx, id.ActorID, ro)
+	if failOn(ctx, c, err, policymgmt.ErrNotFound, 40401, "route policy not found") {
+		return
+	}
+	if err != nil {
+		failBadRequest(ctx, c, err)
+		return
+	}
+	audit(ctx, id.TenantID, id.ActorID, "policy.rollout_set", "policy", req.GetPolicyId(),
+		map[string]any{"stage": req.GetStage(), "clusters": req.GetClusters(), "sources": req.GetSources(), "percent": req.GetPercent()})
+	c.JSON(consts.StatusOK, &v1.SetRolloutResponse{Rollout: rolloutToProto(*saved)})
+}
+
+// DeleteRollout clears a gate (the "promote" step).
+// @router /policies/v1/rollouts/{policy_id} [DELETE]
+func DeleteRollout(ctx context.Context, c *app.RequestContext) {
+	id, ok := requirePerm(ctx, c, authn.PermPoliciesWrite)
+	if !ok {
+		return
+	}
+	if RolloutDelete == nil {
+		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(50306, 503, "rollouts not wired"))
+		return
+	}
+	policyID := c.Param("policy_id")
+	err := RolloutDelete(ctx, id.TenantID, policyID)
+	if failOn(ctx, c, err, policymgmt.ErrNotFound, 40401, "rollout not found") {
+		return
+	}
+	if err != nil {
+		mw.Fail(ctx, c, err)
+		return
+	}
+	audit(ctx, id.TenantID, id.ActorID, "policy.rollout_clear", "policy", policyID, nil)
+	c.JSON(consts.StatusOK, &v1.DeleteRolloutResponse{Status: "cleared"})
+}
+
+// PreviewRollout reports the affected surface of a gate.
+// @router /policies/v1/rollouts/{policy_id}/preview [GET]
+func PreviewRollout(ctx context.Context, c *app.RequestContext) {
+	id, ok := requirePerm(ctx, c, authn.PermPoliciesRead)
+	if !ok {
+		return
+	}
+	if RolloutPreview == nil {
+		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(50306, 503, "rollouts not wired"))
+		return
+	}
+	from, okF := parseRFC3339(string(c.Query("from")))
+	to, okT := parseRFC3339(string(c.Query("to")))
+	if !okF || !okT {
+		failBadRequest(ctx, c, errString("from/to must be RFC3339"))
+		return
+	}
+	pv, err := RolloutPreview(ctx, id.TenantID, c.Param("policy_id"), from, to)
+	if failOn(ctx, c, err, policymgmt.ErrNotFound, 40401, "rollout not found") {
+		return
+	}
+	if err != nil {
+		failBadRequest(ctx, c, err)
+		return
+	}
+	c.JSON(consts.StatusOK, &v1.PreviewRolloutResponse{
+		PolicyId: pv.PolicyID, Stage: pv.Stage, Percent: int32(pv.Percent),
+		Matched: int32(pv.Matched), Selected: int32(pv.Selected), SampleIds: pv.SampleIDs,
+	})
+}
+
+// GetQualityNoise compares correlation against the 1:1 baseline (P12-009).
+// @router /policies/v1/quality/noise [GET]
+func GetQualityNoise(ctx context.Context, c *app.RequestContext) {
+	id, ok := requirePerm(ctx, c, authn.PermPoliciesRead)
+	if !ok {
+		return
+	}
+	if PolicyNoise == nil {
+		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(50306, 503, "quality analytics not wired"))
+		return
+	}
+	from, okF := parseRFC3339(string(c.Query("from")))
+	to, okT := parseRFC3339(string(c.Query("to")))
+	if !okF || !okT {
+		failBadRequest(ctx, c, errString("from/to must be RFC3339"))
+		return
+	}
+	report, err := PolicyNoise(ctx, id.TenantID, from, to)
+	if err != nil {
+		failBadRequest(ctx, c, err)
+		return
+	}
+	c.JSON(consts.StatusOK, &v1.GetQualityNoiseResponse{
+		RuleVersion: report.RuleVersion,
+		From:        timestamppb.New(report.From), To: timestamppb.New(report.To),
+		AlertsFiring: int32(report.AlertsFiring), BaselineIncidents: int32(report.BaselineIncidents),
+		Incidents: int32(report.Incidents), IncidentReductionRate: report.IncidentReductionRate,
+		BaselineNotifications: int32(report.BaselineNotifications),
+		NotificationsTotal:    int32(report.NotificationsTotal),
+		NotificationsSuppressed: int32(report.NotificationsSuppressed),
+		NotificationReductionRate: report.NotificationReductionRate,
+	})
+}
+
+// ListQualityDaily returns persisted daily rollups (P12-008).
+// @router /policies/v1/quality/daily [GET]
+func ListQualityDaily(ctx context.Context, c *app.RequestContext) {
+	id, ok := requirePerm(ctx, c, authn.PermPoliciesRead)
+	if !ok {
+		return
+	}
+	if PolicyDailyList == nil {
+		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(50306, 503, "quality daily not wired"))
+		return
+	}
+	from, okF := parseDay(string(c.Query("from")))
+	to, okT := parseDay(string(c.Query("to")))
+	if !okF || !okT {
+		failBadRequest(ctx, c, errString("from/to must be YYYY-MM-DD or RFC3339"))
+		return
+	}
+	rows, err := PolicyDailyList(ctx, id.TenantID, from, to)
+	if err != nil {
+		failBadRequest(ctx, c, err)
+		return
+	}
+	resp := &v1.ListQualityDailyResponse{Days: make([]*v1.QualityDailyRow, 0, len(rows))}
+	for _, row := range rows {
+		resp.Days = append(resp.Days, dailyToProto(row))
+	}
+	c.JSON(consts.StatusOK, resp)
+}
+
+// RollupQualityDaily recomputes one tenant-day (P12-008).
+// @router /policies/v1/quality/rollup [POST]
+func RollupQualityDaily(ctx context.Context, c *app.RequestContext) {
+	id, ok := requirePerm(ctx, c, authn.PermPoliciesWrite)
+	if !ok {
+		return
+	}
+	if PolicyDailyRollup == nil {
+		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(50306, 503, "quality rollup not wired"))
+		return
+	}
+	day, okD := parseDay(string(c.Query("day")))
+	if !okD {
+		failBadRequest(ctx, c, errString("day must be YYYY-MM-DD"))
+		return
+	}
+	if day.IsZero() {
+		day = time.Now().UTC().Add(-24 * time.Hour).Truncate(24 * time.Hour)
+	}
+	row, err := PolicyDailyRollup(ctx, id.TenantID, day)
+	if err != nil {
+		failBadRequest(ctx, c, err)
+		return
+	}
+	c.JSON(consts.StatusOK, &v1.RollupQualityDailyResponse{Day: dailyToProto(*row)})
+}
+
+// --- mapping helpers (proto views) ---
+
+func strOf(v any) string {
+	if s, ok := v.(string); ok {
+		return s
+	}
+	return ""
+}
+
+func int64Of(v any) int64 {
+	switch n := v.(type) {
+	case int64:
+		return n
+	case int:
+		return int64(n)
+	case float64:
+		return int64(n)
+	}
+	return 0
+}
+
+func structOrNil(v any) *structpb.Struct {
+	m, ok := v.(map[string]any)
+	if !ok {
+		return nil
+	}
+	s, err := structpb.NewStruct(m)
+	if err != nil {
+		return nil
+	}
+	return s
+}
+
+func rolloutToProto(ro rollout.Rollout) *v1.PolicyRollout {
+	return &v1.PolicyRollout{
+		TenantId: ro.TenantID, PolicyId: ro.PolicyID, Stage: ro.Stage,
+		Clusters: ro.Clusters, Sources: ro.Sources, Percent: int32(ro.Percent),
+		Version: ro.Version, Actor: ro.Actor, UpdatedAt: timestamppb.New(ro.UpdatedAt),
+	}
+}
+
+func dailyToProto(row quality.DailyRow) *v1.QualityDailyRow {
+	return &v1.QualityDailyRow{
+		TenantId: row.TenantID, Day: row.Day, RuleVersion: row.RuleVersion,
+		FiringTransitions: int32(row.FiringTransitions),
+		DistinctFingerprints: int32(row.DistinctFingerprints), RepeatRate: row.RepeatRate,
+		IncidentsCreated: int32(row.IncidentsCreated), IncidentsAcked: int32(row.IncidentsAcked),
+		UnackedRate: row.UnackedRate, MttaSeconds: row.MTTASeconds,
+		IncidentsClosed: int32(row.IncidentsClosed), MttrSeconds: row.MTTRSeconds,
+		NotificationsTotal: int32(row.NotificationsTotal),
+		NotificationsSuppressed: int32(row.NotificationsSuppressed),
+		SuppressRate: row.SuppressRate, FalsePositiveRate: row.FalsePositiveRate,
+		ComputedAt: timestamppb.New(row.ComputedAt),
+	}
 }

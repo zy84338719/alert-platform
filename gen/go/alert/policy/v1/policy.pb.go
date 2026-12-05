@@ -11,6 +11,8 @@ import (
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	durationpb "google.golang.org/protobuf/types/known/durationpb"
+	structpb "google.golang.org/protobuf/types/known/structpb"
+	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
@@ -527,11 +529,1919 @@ func (x *SetRouteEnabledResponse) GetVersion() uint64 {
 	return 0
 }
 
+type ListPolicyRevisionsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ObjectType    string                 `protobuf:"bytes,1,opt,name=object_type,json=objectType,proto3" json:"object_type,omitempty"`
+	ObjectId      string                 `protobuf:"bytes,2,opt,name=object_id,json=objectId,proto3" json:"object_id,omitempty"`
+	Limit         int32                  `protobuf:"varint,3,opt,name=limit,proto3" json:"limit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListPolicyRevisionsRequest) Reset() {
+	*x = ListPolicyRevisionsRequest{}
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListPolicyRevisionsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListPolicyRevisionsRequest) ProtoMessage() {}
+
+func (x *ListPolicyRevisionsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListPolicyRevisionsRequest.ProtoReflect.Descriptor instead.
+func (*ListPolicyRevisionsRequest) Descriptor() ([]byte, []int) {
+	return file_alert_policy_v1_policy_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *ListPolicyRevisionsRequest) GetObjectType() string {
+	if x != nil {
+		return x.ObjectType
+	}
+	return ""
+}
+
+func (x *ListPolicyRevisionsRequest) GetObjectId() string {
+	if x != nil {
+		return x.ObjectId
+	}
+	return ""
+}
+
+func (x *ListPolicyRevisionsRequest) GetLimit() int32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+type PolicyRevision struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RevisionId    string                 `protobuf:"bytes,1,opt,name=revision_id,json=revisionId,proto3" json:"revision_id,omitempty"`
+	ObjectType    string                 `protobuf:"bytes,2,opt,name=object_type,json=objectType,proto3" json:"object_type,omitempty"`
+	ObjectId      string                 `protobuf:"bytes,3,opt,name=object_id,json=objectId,proto3" json:"object_id,omitempty"`
+	Version       int64                  `protobuf:"varint,4,opt,name=version,proto3" json:"version,omitempty"`
+	Action        string                 `protobuf:"bytes,5,opt,name=action,proto3" json:"action,omitempty"`
+	Actor         string                 `protobuf:"bytes,6,opt,name=actor,proto3" json:"actor,omitempty"`
+	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	Snapshot      *structpb.Struct       `protobuf:"bytes,8,opt,name=snapshot,proto3" json:"snapshot,omitempty"`
+	Diff          *structpb.Struct       `protobuf:"bytes,9,opt,name=diff,proto3" json:"diff,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PolicyRevision) Reset() {
+	*x = PolicyRevision{}
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PolicyRevision) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PolicyRevision) ProtoMessage() {}
+
+func (x *PolicyRevision) ProtoReflect() protoreflect.Message {
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PolicyRevision.ProtoReflect.Descriptor instead.
+func (*PolicyRevision) Descriptor() ([]byte, []int) {
+	return file_alert_policy_v1_policy_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *PolicyRevision) GetRevisionId() string {
+	if x != nil {
+		return x.RevisionId
+	}
+	return ""
+}
+
+func (x *PolicyRevision) GetObjectType() string {
+	if x != nil {
+		return x.ObjectType
+	}
+	return ""
+}
+
+func (x *PolicyRevision) GetObjectId() string {
+	if x != nil {
+		return x.ObjectId
+	}
+	return ""
+}
+
+func (x *PolicyRevision) GetVersion() int64 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *PolicyRevision) GetAction() string {
+	if x != nil {
+		return x.Action
+	}
+	return ""
+}
+
+func (x *PolicyRevision) GetActor() string {
+	if x != nil {
+		return x.Actor
+	}
+	return ""
+}
+
+func (x *PolicyRevision) GetCreatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return nil
+}
+
+func (x *PolicyRevision) GetSnapshot() *structpb.Struct {
+	if x != nil {
+		return x.Snapshot
+	}
+	return nil
+}
+
+func (x *PolicyRevision) GetDiff() *structpb.Struct {
+	if x != nil {
+		return x.Diff
+	}
+	return nil
+}
+
+type ListPolicyRevisionsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Revisions     []*PolicyRevision      `protobuf:"bytes,1,rep,name=revisions,proto3" json:"revisions,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListPolicyRevisionsResponse) Reset() {
+	*x = ListPolicyRevisionsResponse{}
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListPolicyRevisionsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListPolicyRevisionsResponse) ProtoMessage() {}
+
+func (x *ListPolicyRevisionsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListPolicyRevisionsResponse.ProtoReflect.Descriptor instead.
+func (*ListPolicyRevisionsResponse) Descriptor() ([]byte, []int) {
+	return file_alert_policy_v1_policy_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *ListPolicyRevisionsResponse) GetRevisions() []*PolicyRevision {
+	if x != nil {
+		return x.Revisions
+	}
+	return nil
+}
+
+type SimulatePolicyRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	From          string                 `protobuf:"bytes,1,opt,name=from,proto3" json:"from,omitempty"` // RFC3339; default to-1h
+	To            string                 `protobuf:"bytes,2,opt,name=to,proto3" json:"to,omitempty"`     // RFC3339; default now
+	Limit         int32                  `protobuf:"varint,3,opt,name=limit,proto3" json:"limit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SimulatePolicyRequest) Reset() {
+	*x = SimulatePolicyRequest{}
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SimulatePolicyRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SimulatePolicyRequest) ProtoMessage() {}
+
+func (x *SimulatePolicyRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SimulatePolicyRequest.ProtoReflect.Descriptor instead.
+func (*SimulatePolicyRequest) Descriptor() ([]byte, []int) {
+	return file_alert_policy_v1_policy_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *SimulatePolicyRequest) GetFrom() string {
+	if x != nil {
+		return x.From
+	}
+	return ""
+}
+
+func (x *SimulatePolicyRequest) GetTo() string {
+	if x != nil {
+		return x.To
+	}
+	return ""
+}
+
+func (x *SimulatePolicyRequest) GetLimit() int32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+type SimulatedReceiver struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ChannelId     string                 `protobuf:"bytes,1,opt,name=channel_id,json=channelId,proto3" json:"channel_id,omitempty"`
+	ReceiverId    string                 `protobuf:"bytes,2,opt,name=receiver_id,json=receiverId,proto3" json:"receiver_id,omitempty"`
+	SendResolved  bool                   `protobuf:"varint,3,opt,name=send_resolved,json=sendResolved,proto3" json:"send_resolved,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SimulatedReceiver) Reset() {
+	*x = SimulatedReceiver{}
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SimulatedReceiver) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SimulatedReceiver) ProtoMessage() {}
+
+func (x *SimulatedReceiver) ProtoReflect() protoreflect.Message {
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SimulatedReceiver.ProtoReflect.Descriptor instead.
+func (*SimulatedReceiver) Descriptor() ([]byte, []int) {
+	return file_alert_policy_v1_policy_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *SimulatedReceiver) GetChannelId() string {
+	if x != nil {
+		return x.ChannelId
+	}
+	return ""
+}
+
+func (x *SimulatedReceiver) GetReceiverId() string {
+	if x != nil {
+		return x.ReceiverId
+	}
+	return ""
+}
+
+func (x *SimulatedReceiver) GetSendResolved() bool {
+	if x != nil {
+		return x.SendResolved
+	}
+	return false
+}
+
+type SimulatedDecision struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	EventId          string                 `protobuf:"bytes,1,opt,name=event_id,json=eventId,proto3" json:"event_id,omitempty"`
+	OccurredAt       *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=occurred_at,json=occurredAt,proto3" json:"occurred_at,omitempty"`
+	AlertName        string                 `protobuf:"bytes,3,opt,name=alert_name,json=alertName,proto3" json:"alert_name,omitempty"`
+	Severity         string                 `protobuf:"bytes,4,opt,name=severity,proto3" json:"severity,omitempty"`
+	ClusterId        string                 `protobuf:"bytes,5,opt,name=cluster_id,json=clusterId,proto3" json:"cluster_id,omitempty"`
+	NotificationType string                 `protobuf:"bytes,6,opt,name=notification_type,json=notificationType,proto3" json:"notification_type,omitempty"`
+	PolicyVersion    int64                  `protobuf:"varint,7,opt,name=policy_version,json=policyVersion,proto3" json:"policy_version,omitempty"`
+	MatchedRoute     bool                   `protobuf:"varint,8,opt,name=matched_route,json=matchedRoute,proto3" json:"matched_route,omitempty"`
+	SilencedBy       string                 `protobuf:"bytes,9,opt,name=silenced_by,json=silencedBy,proto3" json:"silenced_by,omitempty"`
+	Receivers        []*SimulatedReceiver   `protobuf:"bytes,10,rep,name=receivers,proto3" json:"receivers,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *SimulatedDecision) Reset() {
+	*x = SimulatedDecision{}
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SimulatedDecision) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SimulatedDecision) ProtoMessage() {}
+
+func (x *SimulatedDecision) ProtoReflect() protoreflect.Message {
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SimulatedDecision.ProtoReflect.Descriptor instead.
+func (*SimulatedDecision) Descriptor() ([]byte, []int) {
+	return file_alert_policy_v1_policy_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *SimulatedDecision) GetEventId() string {
+	if x != nil {
+		return x.EventId
+	}
+	return ""
+}
+
+func (x *SimulatedDecision) GetOccurredAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.OccurredAt
+	}
+	return nil
+}
+
+func (x *SimulatedDecision) GetAlertName() string {
+	if x != nil {
+		return x.AlertName
+	}
+	return ""
+}
+
+func (x *SimulatedDecision) GetSeverity() string {
+	if x != nil {
+		return x.Severity
+	}
+	return ""
+}
+
+func (x *SimulatedDecision) GetClusterId() string {
+	if x != nil {
+		return x.ClusterId
+	}
+	return ""
+}
+
+func (x *SimulatedDecision) GetNotificationType() string {
+	if x != nil {
+		return x.NotificationType
+	}
+	return ""
+}
+
+func (x *SimulatedDecision) GetPolicyVersion() int64 {
+	if x != nil {
+		return x.PolicyVersion
+	}
+	return 0
+}
+
+func (x *SimulatedDecision) GetMatchedRoute() bool {
+	if x != nil {
+		return x.MatchedRoute
+	}
+	return false
+}
+
+func (x *SimulatedDecision) GetSilencedBy() string {
+	if x != nil {
+		return x.SilencedBy
+	}
+	return ""
+}
+
+func (x *SimulatedDecision) GetReceivers() []*SimulatedReceiver {
+	if x != nil {
+		return x.Receivers
+	}
+	return nil
+}
+
+type EscalationPreviewItem struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	IncidentId    string                 `protobuf:"bytes,1,opt,name=incident_id,json=incidentId,proto3" json:"incident_id,omitempty"`
+	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	Stage         int32                  `protobuf:"varint,3,opt,name=stage,proto3" json:"stage,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EscalationPreviewItem) Reset() {
+	*x = EscalationPreviewItem{}
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EscalationPreviewItem) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EscalationPreviewItem) ProtoMessage() {}
+
+func (x *EscalationPreviewItem) ProtoReflect() protoreflect.Message {
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EscalationPreviewItem.ProtoReflect.Descriptor instead.
+func (*EscalationPreviewItem) Descriptor() ([]byte, []int) {
+	return file_alert_policy_v1_policy_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *EscalationPreviewItem) GetIncidentId() string {
+	if x != nil {
+		return x.IncidentId
+	}
+	return ""
+}
+
+func (x *EscalationPreviewItem) GetCreatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return nil
+}
+
+func (x *EscalationPreviewItem) GetStage() int32 {
+	if x != nil {
+		return x.Stage
+	}
+	return 0
+}
+
+type SimulatePolicyResponse struct {
+	state             protoimpl.MessageState   `protogen:"open.v1"`
+	RuleVersion       string                   `protobuf:"bytes,1,opt,name=rule_version,json=ruleVersion,proto3" json:"rule_version,omitempty"`
+	From              *timestamppb.Timestamp   `protobuf:"bytes,2,opt,name=from,proto3" json:"from,omitempty"`
+	To                *timestamppb.Timestamp   `protobuf:"bytes,3,opt,name=to,proto3" json:"to,omitempty"`
+	Evaluated         int32                    `protobuf:"varint,4,opt,name=evaluated,proto3" json:"evaluated,omitempty"`
+	Skipped           int32                    `protobuf:"varint,5,opt,name=skipped,proto3" json:"skipped,omitempty"`
+	RouteCount        int32                    `protobuf:"varint,6,opt,name=route_count,json=routeCount,proto3" json:"route_count,omitempty"`
+	SilenceCount      int32                    `protobuf:"varint,7,opt,name=silence_count,json=silenceCount,proto3" json:"silence_count,omitempty"`
+	Decisions         []*SimulatedDecision     `protobuf:"bytes,8,rep,name=decisions,proto3" json:"decisions,omitempty"`
+	EscalationPreview []*EscalationPreviewItem `protobuf:"bytes,9,rep,name=escalation_preview,json=escalationPreview,proto3" json:"escalation_preview,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *SimulatePolicyResponse) Reset() {
+	*x = SimulatePolicyResponse{}
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SimulatePolicyResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SimulatePolicyResponse) ProtoMessage() {}
+
+func (x *SimulatePolicyResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SimulatePolicyResponse.ProtoReflect.Descriptor instead.
+func (*SimulatePolicyResponse) Descriptor() ([]byte, []int) {
+	return file_alert_policy_v1_policy_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *SimulatePolicyResponse) GetRuleVersion() string {
+	if x != nil {
+		return x.RuleVersion
+	}
+	return ""
+}
+
+func (x *SimulatePolicyResponse) GetFrom() *timestamppb.Timestamp {
+	if x != nil {
+		return x.From
+	}
+	return nil
+}
+
+func (x *SimulatePolicyResponse) GetTo() *timestamppb.Timestamp {
+	if x != nil {
+		return x.To
+	}
+	return nil
+}
+
+func (x *SimulatePolicyResponse) GetEvaluated() int32 {
+	if x != nil {
+		return x.Evaluated
+	}
+	return 0
+}
+
+func (x *SimulatePolicyResponse) GetSkipped() int32 {
+	if x != nil {
+		return x.Skipped
+	}
+	return 0
+}
+
+func (x *SimulatePolicyResponse) GetRouteCount() int32 {
+	if x != nil {
+		return x.RouteCount
+	}
+	return 0
+}
+
+func (x *SimulatePolicyResponse) GetSilenceCount() int32 {
+	if x != nil {
+		return x.SilenceCount
+	}
+	return 0
+}
+
+func (x *SimulatePolicyResponse) GetDecisions() []*SimulatedDecision {
+	if x != nil {
+		return x.Decisions
+	}
+	return nil
+}
+
+func (x *SimulatePolicyResponse) GetEscalationPreview() []*EscalationPreviewItem {
+	if x != nil {
+		return x.EscalationPreview
+	}
+	return nil
+}
+
+type PolicyIssue struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Severity      string                 `protobuf:"bytes,1,opt,name=severity,proto3" json:"severity,omitempty"`
+	Code          string                 `protobuf:"bytes,2,opt,name=code,proto3" json:"code,omitempty"`
+	ObjectType    string                 `protobuf:"bytes,3,opt,name=object_type,json=objectType,proto3" json:"object_type,omitempty"`
+	ObjectId      string                 `protobuf:"bytes,4,opt,name=object_id,json=objectId,proto3" json:"object_id,omitempty"`
+	Message       string                 `protobuf:"bytes,5,opt,name=message,proto3" json:"message,omitempty"`
+	RelatedType   string                 `protobuf:"bytes,6,opt,name=related_type,json=relatedType,proto3" json:"related_type,omitempty"`
+	RelatedId     string                 `protobuf:"bytes,7,opt,name=related_id,json=relatedId,proto3" json:"related_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PolicyIssue) Reset() {
+	*x = PolicyIssue{}
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PolicyIssue) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PolicyIssue) ProtoMessage() {}
+
+func (x *PolicyIssue) ProtoReflect() protoreflect.Message {
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PolicyIssue.ProtoReflect.Descriptor instead.
+func (*PolicyIssue) Descriptor() ([]byte, []int) {
+	return file_alert_policy_v1_policy_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *PolicyIssue) GetSeverity() string {
+	if x != nil {
+		return x.Severity
+	}
+	return ""
+}
+
+func (x *PolicyIssue) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
+func (x *PolicyIssue) GetObjectType() string {
+	if x != nil {
+		return x.ObjectType
+	}
+	return ""
+}
+
+func (x *PolicyIssue) GetObjectId() string {
+	if x != nil {
+		return x.ObjectId
+	}
+	return ""
+}
+
+func (x *PolicyIssue) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+func (x *PolicyIssue) GetRelatedType() string {
+	if x != nil {
+		return x.RelatedType
+	}
+	return ""
+}
+
+func (x *PolicyIssue) GetRelatedId() string {
+	if x != nil {
+		return x.RelatedId
+	}
+	return ""
+}
+
+type ValidatePoliciesRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ValidatePoliciesRequest) Reset() {
+	*x = ValidatePoliciesRequest{}
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ValidatePoliciesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ValidatePoliciesRequest) ProtoMessage() {}
+
+func (x *ValidatePoliciesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ValidatePoliciesRequest.ProtoReflect.Descriptor instead.
+func (*ValidatePoliciesRequest) Descriptor() ([]byte, []int) {
+	return file_alert_policy_v1_policy_proto_rawDescGZIP(), []int{17}
+}
+
+type ValidatePoliciesResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RuleVersion   string                 `protobuf:"bytes,1,opt,name=rule_version,json=ruleVersion,proto3" json:"rule_version,omitempty"`
+	Routes        int32                  `protobuf:"varint,2,opt,name=routes,proto3" json:"routes,omitempty"`
+	Silences      int32                  `protobuf:"varint,3,opt,name=silences,proto3" json:"silences,omitempty"`
+	Channels      int32                  `protobuf:"varint,4,opt,name=channels,proto3" json:"channels,omitempty"`
+	Errors        int32                  `protobuf:"varint,5,opt,name=errors,proto3" json:"errors,omitempty"`
+	Warnings      int32                  `protobuf:"varint,6,opt,name=warnings,proto3" json:"warnings,omitempty"`
+	Issues        []*PolicyIssue         `protobuf:"bytes,7,rep,name=issues,proto3" json:"issues,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ValidatePoliciesResponse) Reset() {
+	*x = ValidatePoliciesResponse{}
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ValidatePoliciesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ValidatePoliciesResponse) ProtoMessage() {}
+
+func (x *ValidatePoliciesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ValidatePoliciesResponse.ProtoReflect.Descriptor instead.
+func (*ValidatePoliciesResponse) Descriptor() ([]byte, []int) {
+	return file_alert_policy_v1_policy_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *ValidatePoliciesResponse) GetRuleVersion() string {
+	if x != nil {
+		return x.RuleVersion
+	}
+	return ""
+}
+
+func (x *ValidatePoliciesResponse) GetRoutes() int32 {
+	if x != nil {
+		return x.Routes
+	}
+	return 0
+}
+
+func (x *ValidatePoliciesResponse) GetSilences() int32 {
+	if x != nil {
+		return x.Silences
+	}
+	return 0
+}
+
+func (x *ValidatePoliciesResponse) GetChannels() int32 {
+	if x != nil {
+		return x.Channels
+	}
+	return 0
+}
+
+func (x *ValidatePoliciesResponse) GetErrors() int32 {
+	if x != nil {
+		return x.Errors
+	}
+	return 0
+}
+
+func (x *ValidatePoliciesResponse) GetWarnings() int32 {
+	if x != nil {
+		return x.Warnings
+	}
+	return 0
+}
+
+func (x *ValidatePoliciesResponse) GetIssues() []*PolicyIssue {
+	if x != nil {
+		return x.Issues
+	}
+	return nil
+}
+
+type PolicyRollout struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TenantId      string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	PolicyId      string                 `protobuf:"bytes,2,opt,name=policy_id,json=policyId,proto3" json:"policy_id,omitempty"`
+	Stage         string                 `protobuf:"bytes,3,opt,name=stage,proto3" json:"stage,omitempty"`
+	Clusters      []string               `protobuf:"bytes,4,rep,name=clusters,proto3" json:"clusters,omitempty"`
+	Sources       []string               `protobuf:"bytes,5,rep,name=sources,proto3" json:"sources,omitempty"`
+	Percent       int32                  `protobuf:"varint,6,opt,name=percent,proto3" json:"percent,omitempty"`
+	Version       int64                  `protobuf:"varint,7,opt,name=version,proto3" json:"version,omitempty"`
+	Actor         string                 `protobuf:"bytes,8,opt,name=actor,proto3" json:"actor,omitempty"`
+	UpdatedAt     *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PolicyRollout) Reset() {
+	*x = PolicyRollout{}
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PolicyRollout) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PolicyRollout) ProtoMessage() {}
+
+func (x *PolicyRollout) ProtoReflect() protoreflect.Message {
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PolicyRollout.ProtoReflect.Descriptor instead.
+func (*PolicyRollout) Descriptor() ([]byte, []int) {
+	return file_alert_policy_v1_policy_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *PolicyRollout) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
+func (x *PolicyRollout) GetPolicyId() string {
+	if x != nil {
+		return x.PolicyId
+	}
+	return ""
+}
+
+func (x *PolicyRollout) GetStage() string {
+	if x != nil {
+		return x.Stage
+	}
+	return ""
+}
+
+func (x *PolicyRollout) GetClusters() []string {
+	if x != nil {
+		return x.Clusters
+	}
+	return nil
+}
+
+func (x *PolicyRollout) GetSources() []string {
+	if x != nil {
+		return x.Sources
+	}
+	return nil
+}
+
+func (x *PolicyRollout) GetPercent() int32 {
+	if x != nil {
+		return x.Percent
+	}
+	return 0
+}
+
+func (x *PolicyRollout) GetVersion() int64 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *PolicyRollout) GetActor() string {
+	if x != nil {
+		return x.Actor
+	}
+	return ""
+}
+
+func (x *PolicyRollout) GetUpdatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UpdatedAt
+	}
+	return nil
+}
+
+type ListRolloutsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListRolloutsRequest) Reset() {
+	*x = ListRolloutsRequest{}
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListRolloutsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListRolloutsRequest) ProtoMessage() {}
+
+func (x *ListRolloutsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListRolloutsRequest.ProtoReflect.Descriptor instead.
+func (*ListRolloutsRequest) Descriptor() ([]byte, []int) {
+	return file_alert_policy_v1_policy_proto_rawDescGZIP(), []int{20}
+}
+
+type ListRolloutsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Rollouts      []*PolicyRollout       `protobuf:"bytes,1,rep,name=rollouts,proto3" json:"rollouts,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListRolloutsResponse) Reset() {
+	*x = ListRolloutsResponse{}
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListRolloutsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListRolloutsResponse) ProtoMessage() {}
+
+func (x *ListRolloutsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListRolloutsResponse.ProtoReflect.Descriptor instead.
+func (*ListRolloutsResponse) Descriptor() ([]byte, []int) {
+	return file_alert_policy_v1_policy_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *ListRolloutsResponse) GetRollouts() []*PolicyRollout {
+	if x != nil {
+		return x.Rollouts
+	}
+	return nil
+}
+
+type SetRolloutRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	PolicyId      string                 `protobuf:"bytes,1,opt,name=policy_id,json=policyId,proto3" json:"policy_id,omitempty"`
+	Stage         string                 `protobuf:"bytes,2,opt,name=stage,proto3" json:"stage,omitempty"`
+	Clusters      []string               `protobuf:"bytes,3,rep,name=clusters,proto3" json:"clusters,omitempty"`
+	Sources       []string               `protobuf:"bytes,4,rep,name=sources,proto3" json:"sources,omitempty"`
+	Percent       int32                  `protobuf:"varint,5,opt,name=percent,proto3" json:"percent,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetRolloutRequest) Reset() {
+	*x = SetRolloutRequest{}
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetRolloutRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetRolloutRequest) ProtoMessage() {}
+
+func (x *SetRolloutRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetRolloutRequest.ProtoReflect.Descriptor instead.
+func (*SetRolloutRequest) Descriptor() ([]byte, []int) {
+	return file_alert_policy_v1_policy_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *SetRolloutRequest) GetPolicyId() string {
+	if x != nil {
+		return x.PolicyId
+	}
+	return ""
+}
+
+func (x *SetRolloutRequest) GetStage() string {
+	if x != nil {
+		return x.Stage
+	}
+	return ""
+}
+
+func (x *SetRolloutRequest) GetClusters() []string {
+	if x != nil {
+		return x.Clusters
+	}
+	return nil
+}
+
+func (x *SetRolloutRequest) GetSources() []string {
+	if x != nil {
+		return x.Sources
+	}
+	return nil
+}
+
+func (x *SetRolloutRequest) GetPercent() int32 {
+	if x != nil {
+		return x.Percent
+	}
+	return 0
+}
+
+type SetRolloutResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Rollout       *PolicyRollout         `protobuf:"bytes,1,opt,name=rollout,proto3" json:"rollout,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetRolloutResponse) Reset() {
+	*x = SetRolloutResponse{}
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetRolloutResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetRolloutResponse) ProtoMessage() {}
+
+func (x *SetRolloutResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetRolloutResponse.ProtoReflect.Descriptor instead.
+func (*SetRolloutResponse) Descriptor() ([]byte, []int) {
+	return file_alert_policy_v1_policy_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *SetRolloutResponse) GetRollout() *PolicyRollout {
+	if x != nil {
+		return x.Rollout
+	}
+	return nil
+}
+
+type DeleteRolloutRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	PolicyId      string                 `protobuf:"bytes,1,opt,name=policy_id,json=policyId,proto3" json:"policy_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteRolloutRequest) Reset() {
+	*x = DeleteRolloutRequest{}
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteRolloutRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteRolloutRequest) ProtoMessage() {}
+
+func (x *DeleteRolloutRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteRolloutRequest.ProtoReflect.Descriptor instead.
+func (*DeleteRolloutRequest) Descriptor() ([]byte, []int) {
+	return file_alert_policy_v1_policy_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *DeleteRolloutRequest) GetPolicyId() string {
+	if x != nil {
+		return x.PolicyId
+	}
+	return ""
+}
+
+type DeleteRolloutResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Status        string                 `protobuf:"bytes,1,opt,name=status,proto3" json:"status,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteRolloutResponse) Reset() {
+	*x = DeleteRolloutResponse{}
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteRolloutResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteRolloutResponse) ProtoMessage() {}
+
+func (x *DeleteRolloutResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteRolloutResponse.ProtoReflect.Descriptor instead.
+func (*DeleteRolloutResponse) Descriptor() ([]byte, []int) {
+	return file_alert_policy_v1_policy_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *DeleteRolloutResponse) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+type PreviewRolloutRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	PolicyId      string                 `protobuf:"bytes,1,opt,name=policy_id,json=policyId,proto3" json:"policy_id,omitempty"`
+	From          string                 `protobuf:"bytes,2,opt,name=from,proto3" json:"from,omitempty"`
+	To            string                 `protobuf:"bytes,3,opt,name=to,proto3" json:"to,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PreviewRolloutRequest) Reset() {
+	*x = PreviewRolloutRequest{}
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PreviewRolloutRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PreviewRolloutRequest) ProtoMessage() {}
+
+func (x *PreviewRolloutRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PreviewRolloutRequest.ProtoReflect.Descriptor instead.
+func (*PreviewRolloutRequest) Descriptor() ([]byte, []int) {
+	return file_alert_policy_v1_policy_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *PreviewRolloutRequest) GetPolicyId() string {
+	if x != nil {
+		return x.PolicyId
+	}
+	return ""
+}
+
+func (x *PreviewRolloutRequest) GetFrom() string {
+	if x != nil {
+		return x.From
+	}
+	return ""
+}
+
+func (x *PreviewRolloutRequest) GetTo() string {
+	if x != nil {
+		return x.To
+	}
+	return ""
+}
+
+type PreviewRolloutResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	PolicyId      string                 `protobuf:"bytes,1,opt,name=policy_id,json=policyId,proto3" json:"policy_id,omitempty"`
+	Stage         string                 `protobuf:"bytes,2,opt,name=stage,proto3" json:"stage,omitempty"`
+	Percent       int32                  `protobuf:"varint,3,opt,name=percent,proto3" json:"percent,omitempty"`
+	Matched       int32                  `protobuf:"varint,4,opt,name=matched,proto3" json:"matched,omitempty"`
+	Selected      int32                  `protobuf:"varint,5,opt,name=selected,proto3" json:"selected,omitempty"`
+	SampleIds     []string               `protobuf:"bytes,6,rep,name=sample_ids,json=sampleIds,proto3" json:"sample_ids,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PreviewRolloutResponse) Reset() {
+	*x = PreviewRolloutResponse{}
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PreviewRolloutResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PreviewRolloutResponse) ProtoMessage() {}
+
+func (x *PreviewRolloutResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PreviewRolloutResponse.ProtoReflect.Descriptor instead.
+func (*PreviewRolloutResponse) Descriptor() ([]byte, []int) {
+	return file_alert_policy_v1_policy_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *PreviewRolloutResponse) GetPolicyId() string {
+	if x != nil {
+		return x.PolicyId
+	}
+	return ""
+}
+
+func (x *PreviewRolloutResponse) GetStage() string {
+	if x != nil {
+		return x.Stage
+	}
+	return ""
+}
+
+func (x *PreviewRolloutResponse) GetPercent() int32 {
+	if x != nil {
+		return x.Percent
+	}
+	return 0
+}
+
+func (x *PreviewRolloutResponse) GetMatched() int32 {
+	if x != nil {
+		return x.Matched
+	}
+	return 0
+}
+
+func (x *PreviewRolloutResponse) GetSelected() int32 {
+	if x != nil {
+		return x.Selected
+	}
+	return 0
+}
+
+func (x *PreviewRolloutResponse) GetSampleIds() []string {
+	if x != nil {
+		return x.SampleIds
+	}
+	return nil
+}
+
+type GetQualityNoiseRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	From          string                 `protobuf:"bytes,1,opt,name=from,proto3" json:"from,omitempty"`
+	To            string                 `protobuf:"bytes,2,opt,name=to,proto3" json:"to,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetQualityNoiseRequest) Reset() {
+	*x = GetQualityNoiseRequest{}
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetQualityNoiseRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetQualityNoiseRequest) ProtoMessage() {}
+
+func (x *GetQualityNoiseRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetQualityNoiseRequest.ProtoReflect.Descriptor instead.
+func (*GetQualityNoiseRequest) Descriptor() ([]byte, []int) {
+	return file_alert_policy_v1_policy_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *GetQualityNoiseRequest) GetFrom() string {
+	if x != nil {
+		return x.From
+	}
+	return ""
+}
+
+func (x *GetQualityNoiseRequest) GetTo() string {
+	if x != nil {
+		return x.To
+	}
+	return ""
+}
+
+type GetQualityNoiseResponse struct {
+	state                     protoimpl.MessageState `protogen:"open.v1"`
+	RuleVersion               string                 `protobuf:"bytes,1,opt,name=rule_version,json=ruleVersion,proto3" json:"rule_version,omitempty"`
+	From                      *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=from,proto3" json:"from,omitempty"`
+	To                        *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=to,proto3" json:"to,omitempty"`
+	AlertsFiring              int32                  `protobuf:"varint,4,opt,name=alerts_firing,json=alertsFiring,proto3" json:"alerts_firing,omitempty"`
+	BaselineIncidents         int32                  `protobuf:"varint,5,opt,name=baseline_incidents,json=baselineIncidents,proto3" json:"baseline_incidents,omitempty"`
+	Incidents                 int32                  `protobuf:"varint,6,opt,name=incidents,proto3" json:"incidents,omitempty"`
+	IncidentReductionRate     float64                `protobuf:"fixed64,7,opt,name=incident_reduction_rate,json=incidentReductionRate,proto3" json:"incident_reduction_rate,omitempty"`
+	BaselineNotifications     int32                  `protobuf:"varint,8,opt,name=baseline_notifications,json=baselineNotifications,proto3" json:"baseline_notifications,omitempty"`
+	NotificationsTotal        int32                  `protobuf:"varint,9,opt,name=notifications_total,json=notificationsTotal,proto3" json:"notifications_total,omitempty"`
+	NotificationsSuppressed   int32                  `protobuf:"varint,10,opt,name=notifications_suppressed,json=notificationsSuppressed,proto3" json:"notifications_suppressed,omitempty"`
+	NotificationReductionRate float64                `protobuf:"fixed64,11,opt,name=notification_reduction_rate,json=notificationReductionRate,proto3" json:"notification_reduction_rate,omitempty"`
+	unknownFields             protoimpl.UnknownFields
+	sizeCache                 protoimpl.SizeCache
+}
+
+func (x *GetQualityNoiseResponse) Reset() {
+	*x = GetQualityNoiseResponse{}
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetQualityNoiseResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetQualityNoiseResponse) ProtoMessage() {}
+
+func (x *GetQualityNoiseResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetQualityNoiseResponse.ProtoReflect.Descriptor instead.
+func (*GetQualityNoiseResponse) Descriptor() ([]byte, []int) {
+	return file_alert_policy_v1_policy_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *GetQualityNoiseResponse) GetRuleVersion() string {
+	if x != nil {
+		return x.RuleVersion
+	}
+	return ""
+}
+
+func (x *GetQualityNoiseResponse) GetFrom() *timestamppb.Timestamp {
+	if x != nil {
+		return x.From
+	}
+	return nil
+}
+
+func (x *GetQualityNoiseResponse) GetTo() *timestamppb.Timestamp {
+	if x != nil {
+		return x.To
+	}
+	return nil
+}
+
+func (x *GetQualityNoiseResponse) GetAlertsFiring() int32 {
+	if x != nil {
+		return x.AlertsFiring
+	}
+	return 0
+}
+
+func (x *GetQualityNoiseResponse) GetBaselineIncidents() int32 {
+	if x != nil {
+		return x.BaselineIncidents
+	}
+	return 0
+}
+
+func (x *GetQualityNoiseResponse) GetIncidents() int32 {
+	if x != nil {
+		return x.Incidents
+	}
+	return 0
+}
+
+func (x *GetQualityNoiseResponse) GetIncidentReductionRate() float64 {
+	if x != nil {
+		return x.IncidentReductionRate
+	}
+	return 0
+}
+
+func (x *GetQualityNoiseResponse) GetBaselineNotifications() int32 {
+	if x != nil {
+		return x.BaselineNotifications
+	}
+	return 0
+}
+
+func (x *GetQualityNoiseResponse) GetNotificationsTotal() int32 {
+	if x != nil {
+		return x.NotificationsTotal
+	}
+	return 0
+}
+
+func (x *GetQualityNoiseResponse) GetNotificationsSuppressed() int32 {
+	if x != nil {
+		return x.NotificationsSuppressed
+	}
+	return 0
+}
+
+func (x *GetQualityNoiseResponse) GetNotificationReductionRate() float64 {
+	if x != nil {
+		return x.NotificationReductionRate
+	}
+	return 0
+}
+
+type QualityDailyRow struct {
+	state                   protoimpl.MessageState `protogen:"open.v1"`
+	TenantId                string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	Day                     string                 `protobuf:"bytes,2,opt,name=day,proto3" json:"day,omitempty"`
+	RuleVersion             string                 `protobuf:"bytes,3,opt,name=rule_version,json=ruleVersion,proto3" json:"rule_version,omitempty"`
+	FiringTransitions       int32                  `protobuf:"varint,4,opt,name=firing_transitions,json=firingTransitions,proto3" json:"firing_transitions,omitempty"`
+	DistinctFingerprints    int32                  `protobuf:"varint,5,opt,name=distinct_fingerprints,json=distinctFingerprints,proto3" json:"distinct_fingerprints,omitempty"`
+	RepeatRate              float64                `protobuf:"fixed64,6,opt,name=repeat_rate,json=repeatRate,proto3" json:"repeat_rate,omitempty"`
+	IncidentsCreated        int32                  `protobuf:"varint,7,opt,name=incidents_created,json=incidentsCreated,proto3" json:"incidents_created,omitempty"`
+	IncidentsAcked          int32                  `protobuf:"varint,8,opt,name=incidents_acked,json=incidentsAcked,proto3" json:"incidents_acked,omitempty"`
+	UnackedRate             float64                `protobuf:"fixed64,9,opt,name=unacked_rate,json=unackedRate,proto3" json:"unacked_rate,omitempty"`
+	MttaSeconds             int64                  `protobuf:"varint,10,opt,name=mtta_seconds,json=mttaSeconds,proto3" json:"mtta_seconds,omitempty"`
+	IncidentsClosed         int32                  `protobuf:"varint,11,opt,name=incidents_closed,json=incidentsClosed,proto3" json:"incidents_closed,omitempty"`
+	MttrSeconds             int64                  `protobuf:"varint,12,opt,name=mttr_seconds,json=mttrSeconds,proto3" json:"mttr_seconds,omitempty"`
+	NotificationsTotal      int32                  `protobuf:"varint,13,opt,name=notifications_total,json=notificationsTotal,proto3" json:"notifications_total,omitempty"`
+	NotificationsSuppressed int32                  `protobuf:"varint,14,opt,name=notifications_suppressed,json=notificationsSuppressed,proto3" json:"notifications_suppressed,omitempty"`
+	SuppressRate            float64                `protobuf:"fixed64,15,opt,name=suppress_rate,json=suppressRate,proto3" json:"suppress_rate,omitempty"`
+	FalsePositiveRate       float64                `protobuf:"fixed64,16,opt,name=false_positive_rate,json=falsePositiveRate,proto3" json:"false_positive_rate,omitempty"`
+	ComputedAt              *timestamppb.Timestamp `protobuf:"bytes,17,opt,name=computed_at,json=computedAt,proto3" json:"computed_at,omitempty"`
+	unknownFields           protoimpl.UnknownFields
+	sizeCache               protoimpl.SizeCache
+}
+
+func (x *QualityDailyRow) Reset() {
+	*x = QualityDailyRow{}
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *QualityDailyRow) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*QualityDailyRow) ProtoMessage() {}
+
+func (x *QualityDailyRow) ProtoReflect() protoreflect.Message {
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use QualityDailyRow.ProtoReflect.Descriptor instead.
+func (*QualityDailyRow) Descriptor() ([]byte, []int) {
+	return file_alert_policy_v1_policy_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *QualityDailyRow) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
+func (x *QualityDailyRow) GetDay() string {
+	if x != nil {
+		return x.Day
+	}
+	return ""
+}
+
+func (x *QualityDailyRow) GetRuleVersion() string {
+	if x != nil {
+		return x.RuleVersion
+	}
+	return ""
+}
+
+func (x *QualityDailyRow) GetFiringTransitions() int32 {
+	if x != nil {
+		return x.FiringTransitions
+	}
+	return 0
+}
+
+func (x *QualityDailyRow) GetDistinctFingerprints() int32 {
+	if x != nil {
+		return x.DistinctFingerprints
+	}
+	return 0
+}
+
+func (x *QualityDailyRow) GetRepeatRate() float64 {
+	if x != nil {
+		return x.RepeatRate
+	}
+	return 0
+}
+
+func (x *QualityDailyRow) GetIncidentsCreated() int32 {
+	if x != nil {
+		return x.IncidentsCreated
+	}
+	return 0
+}
+
+func (x *QualityDailyRow) GetIncidentsAcked() int32 {
+	if x != nil {
+		return x.IncidentsAcked
+	}
+	return 0
+}
+
+func (x *QualityDailyRow) GetUnackedRate() float64 {
+	if x != nil {
+		return x.UnackedRate
+	}
+	return 0
+}
+
+func (x *QualityDailyRow) GetMttaSeconds() int64 {
+	if x != nil {
+		return x.MttaSeconds
+	}
+	return 0
+}
+
+func (x *QualityDailyRow) GetIncidentsClosed() int32 {
+	if x != nil {
+		return x.IncidentsClosed
+	}
+	return 0
+}
+
+func (x *QualityDailyRow) GetMttrSeconds() int64 {
+	if x != nil {
+		return x.MttrSeconds
+	}
+	return 0
+}
+
+func (x *QualityDailyRow) GetNotificationsTotal() int32 {
+	if x != nil {
+		return x.NotificationsTotal
+	}
+	return 0
+}
+
+func (x *QualityDailyRow) GetNotificationsSuppressed() int32 {
+	if x != nil {
+		return x.NotificationsSuppressed
+	}
+	return 0
+}
+
+func (x *QualityDailyRow) GetSuppressRate() float64 {
+	if x != nil {
+		return x.SuppressRate
+	}
+	return 0
+}
+
+func (x *QualityDailyRow) GetFalsePositiveRate() float64 {
+	if x != nil {
+		return x.FalsePositiveRate
+	}
+	return 0
+}
+
+func (x *QualityDailyRow) GetComputedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ComputedAt
+	}
+	return nil
+}
+
+type ListQualityDailyRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	From          string                 `protobuf:"bytes,1,opt,name=from,proto3" json:"from,omitempty"`
+	To            string                 `protobuf:"bytes,2,opt,name=to,proto3" json:"to,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListQualityDailyRequest) Reset() {
+	*x = ListQualityDailyRequest{}
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListQualityDailyRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListQualityDailyRequest) ProtoMessage() {}
+
+func (x *ListQualityDailyRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListQualityDailyRequest.ProtoReflect.Descriptor instead.
+func (*ListQualityDailyRequest) Descriptor() ([]byte, []int) {
+	return file_alert_policy_v1_policy_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *ListQualityDailyRequest) GetFrom() string {
+	if x != nil {
+		return x.From
+	}
+	return ""
+}
+
+func (x *ListQualityDailyRequest) GetTo() string {
+	if x != nil {
+		return x.To
+	}
+	return ""
+}
+
+type ListQualityDailyResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Days          []*QualityDailyRow     `protobuf:"bytes,1,rep,name=days,proto3" json:"days,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListQualityDailyResponse) Reset() {
+	*x = ListQualityDailyResponse{}
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListQualityDailyResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListQualityDailyResponse) ProtoMessage() {}
+
+func (x *ListQualityDailyResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListQualityDailyResponse.ProtoReflect.Descriptor instead.
+func (*ListQualityDailyResponse) Descriptor() ([]byte, []int) {
+	return file_alert_policy_v1_policy_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *ListQualityDailyResponse) GetDays() []*QualityDailyRow {
+	if x != nil {
+		return x.Days
+	}
+	return nil
+}
+
+type RollupQualityDailyRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Day           string                 `protobuf:"bytes,1,opt,name=day,proto3" json:"day,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RollupQualityDailyRequest) Reset() {
+	*x = RollupQualityDailyRequest{}
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RollupQualityDailyRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RollupQualityDailyRequest) ProtoMessage() {}
+
+func (x *RollupQualityDailyRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RollupQualityDailyRequest.ProtoReflect.Descriptor instead.
+func (*RollupQualityDailyRequest) Descriptor() ([]byte, []int) {
+	return file_alert_policy_v1_policy_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *RollupQualityDailyRequest) GetDay() string {
+	if x != nil {
+		return x.Day
+	}
+	return ""
+}
+
+type RollupQualityDailyResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Day           *QualityDailyRow       `protobuf:"bytes,1,opt,name=day,proto3" json:"day,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RollupQualityDailyResponse) Reset() {
+	*x = RollupQualityDailyResponse{}
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RollupQualityDailyResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RollupQualityDailyResponse) ProtoMessage() {}
+
+func (x *RollupQualityDailyResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_alert_policy_v1_policy_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RollupQualityDailyResponse.ProtoReflect.Descriptor instead.
+func (*RollupQualityDailyResponse) Descriptor() ([]byte, []int) {
+	return file_alert_policy_v1_policy_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *RollupQualityDailyResponse) GetDay() *QualityDailyRow {
+	if x != nil {
+		return x.Day
+	}
+	return nil
+}
+
 var File_alert_policy_v1_policy_proto protoreflect.FileDescriptor
 
 const file_alert_policy_v1_policy_proto_rawDesc = "" +
 	"\n" +
-	"\x1calert/policy/v1/policy.proto\x12\x0falert.policy.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\rapi/api.proto\"V\n" +
+	"\x1calert/policy/v1/policy.proto\x12\x0falert.policy.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\rapi/api.proto\"V\n" +
 	"\fLabelMatcher\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1c\n" +
 	"\toperation\x18\x02 \x01(\tR\toperation\x12\x14\n" +
@@ -569,12 +2479,189 @@ const file_alert_policy_v1_policy_proto_rawDesc = "" +
 	"\x10expected_version\x18\x03 \x01(\x04R\x0fexpectedVersion\"P\n" +
 	"\x17SetRouteEnabledResponse\x12\x1b\n" +
 	"\tpolicy_id\x18\x01 \x01(\tR\bpolicyId\x12\x18\n" +
-	"\aversion\x18\x02 \x01(\x04R\aversion2\x8a\x03\n" +
+	"\aversion\x18\x02 \x01(\x04R\aversion\"\x9b\x01\n" +
+	"\x1aListPolicyRevisionsRequest\x120\n" +
+	"\vobject_type\x18\x01 \x01(\tB\x0f\xb2\xbb\x18\vobject_typeR\n" +
+	"objectType\x12*\n" +
+	"\tobject_id\x18\x02 \x01(\tB\r\xb2\xbb\x18\tobject_idR\bobjectId\x12\x1f\n" +
+	"\x05limit\x18\x03 \x01(\x05B\t\xb2\xbb\x18\x05limitR\x05limit\"\xd4\x02\n" +
+	"\x0ePolicyRevision\x12\x1f\n" +
+	"\vrevision_id\x18\x01 \x01(\tR\n" +
+	"revisionId\x12\x1f\n" +
+	"\vobject_type\x18\x02 \x01(\tR\n" +
+	"objectType\x12\x1b\n" +
+	"\tobject_id\x18\x03 \x01(\tR\bobjectId\x12\x18\n" +
+	"\aversion\x18\x04 \x01(\x03R\aversion\x12\x16\n" +
+	"\x06action\x18\x05 \x01(\tR\x06action\x12\x14\n" +
+	"\x05actor\x18\x06 \x01(\tR\x05actor\x129\n" +
+	"\n" +
+	"created_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x123\n" +
+	"\bsnapshot\x18\b \x01(\v2\x17.google.protobuf.StructR\bsnapshot\x12+\n" +
+	"\x04diff\x18\t \x01(\v2\x17.google.protobuf.StructR\x04diff\"\\\n" +
+	"\x1bListPolicyRevisionsResponse\x12=\n" +
+	"\trevisions\x18\x01 \x03(\v2\x1f.alert.policy.v1.PolicyRevisionR\trevisions\"Q\n" +
+	"\x15SimulatePolicyRequest\x12\x12\n" +
+	"\x04from\x18\x01 \x01(\tR\x04from\x12\x0e\n" +
+	"\x02to\x18\x02 \x01(\tR\x02to\x12\x14\n" +
+	"\x05limit\x18\x03 \x01(\x05R\x05limit\"x\n" +
+	"\x11SimulatedReceiver\x12\x1d\n" +
+	"\n" +
+	"channel_id\x18\x01 \x01(\tR\tchannelId\x12\x1f\n" +
+	"\vreceiver_id\x18\x02 \x01(\tR\n" +
+	"receiverId\x12#\n" +
+	"\rsend_resolved\x18\x03 \x01(\bR\fsendResolved\"\xa1\x03\n" +
+	"\x11SimulatedDecision\x12\x19\n" +
+	"\bevent_id\x18\x01 \x01(\tR\aeventId\x12;\n" +
+	"\voccurred_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"occurredAt\x12\x1d\n" +
+	"\n" +
+	"alert_name\x18\x03 \x01(\tR\talertName\x12\x1a\n" +
+	"\bseverity\x18\x04 \x01(\tR\bseverity\x12\x1d\n" +
+	"\n" +
+	"cluster_id\x18\x05 \x01(\tR\tclusterId\x12+\n" +
+	"\x11notification_type\x18\x06 \x01(\tR\x10notificationType\x12%\n" +
+	"\x0epolicy_version\x18\a \x01(\x03R\rpolicyVersion\x12#\n" +
+	"\rmatched_route\x18\b \x01(\bR\fmatchedRoute\x12\x1f\n" +
+	"\vsilenced_by\x18\t \x01(\tR\n" +
+	"silencedBy\x12@\n" +
+	"\treceivers\x18\n" +
+	" \x03(\v2\".alert.policy.v1.SimulatedReceiverR\treceivers\"\x89\x01\n" +
+	"\x15EscalationPreviewItem\x12\x1f\n" +
+	"\vincident_id\x18\x01 \x01(\tR\n" +
+	"incidentId\x129\n" +
+	"\n" +
+	"created_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x14\n" +
+	"\x05stage\x18\x03 \x01(\x05R\x05stage\"\xae\x03\n" +
+	"\x16SimulatePolicyResponse\x12!\n" +
+	"\frule_version\x18\x01 \x01(\tR\vruleVersion\x12.\n" +
+	"\x04from\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x04from\x12*\n" +
+	"\x02to\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\x02to\x12\x1c\n" +
+	"\tevaluated\x18\x04 \x01(\x05R\tevaluated\x12\x18\n" +
+	"\askipped\x18\x05 \x01(\x05R\askipped\x12\x1f\n" +
+	"\vroute_count\x18\x06 \x01(\x05R\n" +
+	"routeCount\x12#\n" +
+	"\rsilence_count\x18\a \x01(\x05R\fsilenceCount\x12@\n" +
+	"\tdecisions\x18\b \x03(\v2\".alert.policy.v1.SimulatedDecisionR\tdecisions\x12U\n" +
+	"\x12escalation_preview\x18\t \x03(\v2&.alert.policy.v1.EscalationPreviewItemR\x11escalationPreview\"\xd7\x01\n" +
+	"\vPolicyIssue\x12\x1a\n" +
+	"\bseverity\x18\x01 \x01(\tR\bseverity\x12\x12\n" +
+	"\x04code\x18\x02 \x01(\tR\x04code\x12\x1f\n" +
+	"\vobject_type\x18\x03 \x01(\tR\n" +
+	"objectType\x12\x1b\n" +
+	"\tobject_id\x18\x04 \x01(\tR\bobjectId\x12\x18\n" +
+	"\amessage\x18\x05 \x01(\tR\amessage\x12!\n" +
+	"\frelated_type\x18\x06 \x01(\tR\vrelatedType\x12\x1d\n" +
+	"\n" +
+	"related_id\x18\a \x01(\tR\trelatedId\"\x19\n" +
+	"\x17ValidatePoliciesRequest\"\xf7\x01\n" +
+	"\x18ValidatePoliciesResponse\x12!\n" +
+	"\frule_version\x18\x01 \x01(\tR\vruleVersion\x12\x16\n" +
+	"\x06routes\x18\x02 \x01(\x05R\x06routes\x12\x1a\n" +
+	"\bsilences\x18\x03 \x01(\x05R\bsilences\x12\x1a\n" +
+	"\bchannels\x18\x04 \x01(\x05R\bchannels\x12\x16\n" +
+	"\x06errors\x18\x05 \x01(\x05R\x06errors\x12\x1a\n" +
+	"\bwarnings\x18\x06 \x01(\x05R\bwarnings\x124\n" +
+	"\x06issues\x18\a \x03(\v2\x1c.alert.policy.v1.PolicyIssueR\x06issues\"\x9a\x02\n" +
+	"\rPolicyRollout\x12\x1b\n" +
+	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x1b\n" +
+	"\tpolicy_id\x18\x02 \x01(\tR\bpolicyId\x12\x14\n" +
+	"\x05stage\x18\x03 \x01(\tR\x05stage\x12\x1a\n" +
+	"\bclusters\x18\x04 \x03(\tR\bclusters\x12\x18\n" +
+	"\asources\x18\x05 \x03(\tR\asources\x12\x18\n" +
+	"\apercent\x18\x06 \x01(\x05R\apercent\x12\x18\n" +
+	"\aversion\x18\a \x01(\x03R\aversion\x12\x14\n" +
+	"\x05actor\x18\b \x01(\tR\x05actor\x129\n" +
+	"\n" +
+	"updated_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\"\x15\n" +
+	"\x13ListRolloutsRequest\"R\n" +
+	"\x14ListRolloutsResponse\x12:\n" +
+	"\brollouts\x18\x01 \x03(\v2\x1e.alert.policy.v1.PolicyRolloutR\brollouts\"\x96\x01\n" +
+	"\x11SetRolloutRequest\x12\x1b\n" +
+	"\tpolicy_id\x18\x01 \x01(\tR\bpolicyId\x12\x14\n" +
+	"\x05stage\x18\x02 \x01(\tR\x05stage\x12\x1a\n" +
+	"\bclusters\x18\x03 \x03(\tR\bclusters\x12\x18\n" +
+	"\asources\x18\x04 \x03(\tR\asources\x12\x18\n" +
+	"\apercent\x18\x05 \x01(\x05R\apercent\"N\n" +
+	"\x12SetRolloutResponse\x128\n" +
+	"\arollout\x18\x01 \x01(\v2\x1e.alert.policy.v1.PolicyRolloutR\arollout\"B\n" +
+	"\x14DeleteRolloutRequest\x12*\n" +
+	"\tpolicy_id\x18\x01 \x01(\tB\rһ\x18\tpolicy_idR\bpolicyId\"/\n" +
+	"\x15DeleteRolloutResponse\x12\x16\n" +
+	"\x06status\x18\x01 \x01(\tR\x06status\"y\n" +
+	"\x15PreviewRolloutRequest\x12*\n" +
+	"\tpolicy_id\x18\x01 \x01(\tB\rһ\x18\tpolicy_idR\bpolicyId\x12\x1c\n" +
+	"\x04from\x18\x02 \x01(\tB\b\xb2\xbb\x18\x04fromR\x04from\x12\x16\n" +
+	"\x02to\x18\x03 \x01(\tB\x06\xb2\xbb\x18\x02toR\x02to\"\xba\x01\n" +
+	"\x16PreviewRolloutResponse\x12\x1b\n" +
+	"\tpolicy_id\x18\x01 \x01(\tR\bpolicyId\x12\x14\n" +
+	"\x05stage\x18\x02 \x01(\tR\x05stage\x12\x18\n" +
+	"\apercent\x18\x03 \x01(\x05R\apercent\x12\x18\n" +
+	"\amatched\x18\x04 \x01(\x05R\amatched\x12\x1a\n" +
+	"\bselected\x18\x05 \x01(\x05R\bselected\x12\x1d\n" +
+	"\n" +
+	"sample_ids\x18\x06 \x03(\tR\tsampleIds\"N\n" +
+	"\x16GetQualityNoiseRequest\x12\x1c\n" +
+	"\x04from\x18\x01 \x01(\tB\b\xb2\xbb\x18\x04fromR\x04from\x12\x16\n" +
+	"\x02to\x18\x02 \x01(\tB\x06\xb2\xbb\x18\x02toR\x02to\"\xa5\x04\n" +
+	"\x17GetQualityNoiseResponse\x12!\n" +
+	"\frule_version\x18\x01 \x01(\tR\vruleVersion\x12.\n" +
+	"\x04from\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x04from\x12*\n" +
+	"\x02to\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\x02to\x12#\n" +
+	"\ralerts_firing\x18\x04 \x01(\x05R\falertsFiring\x12-\n" +
+	"\x12baseline_incidents\x18\x05 \x01(\x05R\x11baselineIncidents\x12\x1c\n" +
+	"\tincidents\x18\x06 \x01(\x05R\tincidents\x126\n" +
+	"\x17incident_reduction_rate\x18\a \x01(\x01R\x15incidentReductionRate\x125\n" +
+	"\x16baseline_notifications\x18\b \x01(\x05R\x15baselineNotifications\x12/\n" +
+	"\x13notifications_total\x18\t \x01(\x05R\x12notificationsTotal\x129\n" +
+	"\x18notifications_suppressed\x18\n" +
+	" \x01(\x05R\x17notificationsSuppressed\x12>\n" +
+	"\x1bnotification_reduction_rate\x18\v \x01(\x01R\x19notificationReductionRate\"\xd0\x05\n" +
+	"\x0fQualityDailyRow\x12\x1b\n" +
+	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x10\n" +
+	"\x03day\x18\x02 \x01(\tR\x03day\x12!\n" +
+	"\frule_version\x18\x03 \x01(\tR\vruleVersion\x12-\n" +
+	"\x12firing_transitions\x18\x04 \x01(\x05R\x11firingTransitions\x123\n" +
+	"\x15distinct_fingerprints\x18\x05 \x01(\x05R\x14distinctFingerprints\x12\x1f\n" +
+	"\vrepeat_rate\x18\x06 \x01(\x01R\n" +
+	"repeatRate\x12+\n" +
+	"\x11incidents_created\x18\a \x01(\x05R\x10incidentsCreated\x12'\n" +
+	"\x0fincidents_acked\x18\b \x01(\x05R\x0eincidentsAcked\x12!\n" +
+	"\funacked_rate\x18\t \x01(\x01R\vunackedRate\x12!\n" +
+	"\fmtta_seconds\x18\n" +
+	" \x01(\x03R\vmttaSeconds\x12)\n" +
+	"\x10incidents_closed\x18\v \x01(\x05R\x0fincidentsClosed\x12!\n" +
+	"\fmttr_seconds\x18\f \x01(\x03R\vmttrSeconds\x12/\n" +
+	"\x13notifications_total\x18\r \x01(\x05R\x12notificationsTotal\x129\n" +
+	"\x18notifications_suppressed\x18\x0e \x01(\x05R\x17notificationsSuppressed\x12#\n" +
+	"\rsuppress_rate\x18\x0f \x01(\x01R\fsuppressRate\x12.\n" +
+	"\x13false_positive_rate\x18\x10 \x01(\x01R\x11falsePositiveRate\x12;\n" +
+	"\vcomputed_at\x18\x11 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"computedAt\"O\n" +
+	"\x17ListQualityDailyRequest\x12\x1c\n" +
+	"\x04from\x18\x01 \x01(\tB\b\xb2\xbb\x18\x04fromR\x04from\x12\x16\n" +
+	"\x02to\x18\x02 \x01(\tB\x06\xb2\xbb\x18\x02toR\x02to\"P\n" +
+	"\x18ListQualityDailyResponse\x124\n" +
+	"\x04days\x18\x01 \x03(\v2 .alert.policy.v1.QualityDailyRowR\x04days\"6\n" +
+	"\x19RollupQualityDailyRequest\x12\x19\n" +
+	"\x03day\x18\x01 \x01(\tB\a\xb2\xbb\x18\x03dayR\x03day\"P\n" +
+	"\x1aRollupQualityDailyResponse\x122\n" +
+	"\x03day\x18\x01 \x01(\v2 .alert.policy.v1.QualityDailyRowR\x03day2\xc3\r\n" +
 	"\rPolicyService\x12q\n" +
 	"\vCreateRoute\x12#.alert.policy.v1.CreateRouteRequest\x1a$.alert.policy.v1.CreateRouteResponse\"\x17\xd2\xc1\x18\x13/policies/v1/routes\x12n\n" +
 	"\n" +
 	"ListRoutes\x12\".alert.policy.v1.ListRoutesRequest\x1a#.alert.policy.v1.ListRoutesResponse\"\x17\xca\xc1\x18\x13/policies/v1/routes\x12\x95\x01\n" +
-	"\x0fSetRouteEnabled\x12'.alert.policy.v1.SetRouteEnabledRequest\x1a(.alert.policy.v1.SetRouteEnabledResponse\"/\xd2\xc1\x18+/policies/v1/routes/{policy_id}/set-enabledBCZAgithub.com/example/alert-platform/gen/go/alert/policy/v1;policyv1b\x06proto3"
+	"\x0fSetRouteEnabled\x12'.alert.policy.v1.SetRouteEnabledRequest\x1a(.alert.policy.v1.SetRouteEnabledResponse\"/\xd2\xc1\x18+/policies/v1/routes/{policy_id}/set-enabled\x12\x8c\x01\n" +
+	"\x13ListPolicyRevisions\x12+.alert.policy.v1.ListPolicyRevisionsRequest\x1a,.alert.policy.v1.ListPolicyRevisionsResponse\"\x1a\xca\xc1\x18\x16/policies/v1/revisions\x12|\n" +
+	"\x0eSimulatePolicy\x12&.alert.policy.v1.SimulatePolicyRequest\x1a'.alert.policy.v1.SimulatePolicyResponse\"\x19\xd2\xc1\x18\x15/policies/v1/simulate\x12\x82\x01\n" +
+	"\x10ValidatePolicies\x12(.alert.policy.v1.ValidatePoliciesRequest\x1a).alert.policy.v1.ValidatePoliciesResponse\"\x19\xca\xc1\x18\x15/policies/v1/validate\x12v\n" +
+	"\fListRollouts\x12$.alert.policy.v1.ListRolloutsRequest\x1a%.alert.policy.v1.ListRolloutsResponse\"\x19\xca\xc1\x18\x15/policies/v1/rollouts\x12p\n" +
+	"\n" +
+	"SetRollout\x12\".alert.policy.v1.SetRolloutRequest\x1a#.alert.policy.v1.SetRolloutResponse\"\x19\xd2\xc1\x18\x15/policies/v1/rollouts\x12\x85\x01\n" +
+	"\rDeleteRollout\x12%.alert.policy.v1.DeleteRolloutRequest\x1a&.alert.policy.v1.DeleteRolloutResponse\"%\xe2\xc1\x18!/policies/v1/rollouts/{policy_id}\x12\x90\x01\n" +
+	"\x0ePreviewRollout\x12&.alert.policy.v1.PreviewRolloutRequest\x1a'.alert.policy.v1.PreviewRolloutResponse\"-\xca\xc1\x18)/policies/v1/rollouts/{policy_id}/preview\x12\x84\x01\n" +
+	"\x0fGetQualityNoise\x12'.alert.policy.v1.GetQualityNoiseRequest\x1a(.alert.policy.v1.GetQualityNoiseResponse\"\x1e\xca\xc1\x18\x1a/policies/v1/quality/noise\x12\x87\x01\n" +
+	"\x10ListQualityDaily\x12(.alert.policy.v1.ListQualityDailyRequest\x1a).alert.policy.v1.ListQualityDailyResponse\"\x1e\xca\xc1\x18\x1a/policies/v1/quality/daily\x12\x8e\x01\n" +
+	"\x12RollupQualityDaily\x12*.alert.policy.v1.RollupQualityDailyRequest\x1a+.alert.policy.v1.RollupQualityDailyResponse\"\x1f\xd2\xc1\x18\x1b/policies/v1/quality/rollupBCZAgithub.com/example/alert-platform/gen/go/alert/policy/v1;policyv1b\x06proto3"
 
 var (
 	file_alert_policy_v1_policy_proto_rawDescOnce sync.Once
@@ -588,36 +2675,105 @@ func file_alert_policy_v1_policy_proto_rawDescGZIP() []byte {
 	return file_alert_policy_v1_policy_proto_rawDescData
 }
 
-var file_alert_policy_v1_policy_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
+var file_alert_policy_v1_policy_proto_msgTypes = make([]protoimpl.MessageInfo, 35)
 var file_alert_policy_v1_policy_proto_goTypes = []any{
-	(*LabelMatcher)(nil),            // 0: alert.policy.v1.LabelMatcher
-	(*RoutePolicy)(nil),             // 1: alert.policy.v1.RoutePolicy
-	(*CreateRouteRequest)(nil),      // 2: alert.policy.v1.CreateRouteRequest
-	(*CreateRouteResponse)(nil),     // 3: alert.policy.v1.CreateRouteResponse
-	(*ListRoutesRequest)(nil),       // 4: alert.policy.v1.ListRoutesRequest
-	(*ListRoutesResponse)(nil),      // 5: alert.policy.v1.ListRoutesResponse
-	(*SetRouteEnabledRequest)(nil),  // 6: alert.policy.v1.SetRouteEnabledRequest
-	(*SetRouteEnabledResponse)(nil), // 7: alert.policy.v1.SetRouteEnabledResponse
-	(*durationpb.Duration)(nil),     // 8: google.protobuf.Duration
+	(*LabelMatcher)(nil),                // 0: alert.policy.v1.LabelMatcher
+	(*RoutePolicy)(nil),                 // 1: alert.policy.v1.RoutePolicy
+	(*CreateRouteRequest)(nil),          // 2: alert.policy.v1.CreateRouteRequest
+	(*CreateRouteResponse)(nil),         // 3: alert.policy.v1.CreateRouteResponse
+	(*ListRoutesRequest)(nil),           // 4: alert.policy.v1.ListRoutesRequest
+	(*ListRoutesResponse)(nil),          // 5: alert.policy.v1.ListRoutesResponse
+	(*SetRouteEnabledRequest)(nil),      // 6: alert.policy.v1.SetRouteEnabledRequest
+	(*SetRouteEnabledResponse)(nil),     // 7: alert.policy.v1.SetRouteEnabledResponse
+	(*ListPolicyRevisionsRequest)(nil),  // 8: alert.policy.v1.ListPolicyRevisionsRequest
+	(*PolicyRevision)(nil),              // 9: alert.policy.v1.PolicyRevision
+	(*ListPolicyRevisionsResponse)(nil), // 10: alert.policy.v1.ListPolicyRevisionsResponse
+	(*SimulatePolicyRequest)(nil),       // 11: alert.policy.v1.SimulatePolicyRequest
+	(*SimulatedReceiver)(nil),           // 12: alert.policy.v1.SimulatedReceiver
+	(*SimulatedDecision)(nil),           // 13: alert.policy.v1.SimulatedDecision
+	(*EscalationPreviewItem)(nil),       // 14: alert.policy.v1.EscalationPreviewItem
+	(*SimulatePolicyResponse)(nil),      // 15: alert.policy.v1.SimulatePolicyResponse
+	(*PolicyIssue)(nil),                 // 16: alert.policy.v1.PolicyIssue
+	(*ValidatePoliciesRequest)(nil),     // 17: alert.policy.v1.ValidatePoliciesRequest
+	(*ValidatePoliciesResponse)(nil),    // 18: alert.policy.v1.ValidatePoliciesResponse
+	(*PolicyRollout)(nil),               // 19: alert.policy.v1.PolicyRollout
+	(*ListRolloutsRequest)(nil),         // 20: alert.policy.v1.ListRolloutsRequest
+	(*ListRolloutsResponse)(nil),        // 21: alert.policy.v1.ListRolloutsResponse
+	(*SetRolloutRequest)(nil),           // 22: alert.policy.v1.SetRolloutRequest
+	(*SetRolloutResponse)(nil),          // 23: alert.policy.v1.SetRolloutResponse
+	(*DeleteRolloutRequest)(nil),        // 24: alert.policy.v1.DeleteRolloutRequest
+	(*DeleteRolloutResponse)(nil),       // 25: alert.policy.v1.DeleteRolloutResponse
+	(*PreviewRolloutRequest)(nil),       // 26: alert.policy.v1.PreviewRolloutRequest
+	(*PreviewRolloutResponse)(nil),      // 27: alert.policy.v1.PreviewRolloutResponse
+	(*GetQualityNoiseRequest)(nil),      // 28: alert.policy.v1.GetQualityNoiseRequest
+	(*GetQualityNoiseResponse)(nil),     // 29: alert.policy.v1.GetQualityNoiseResponse
+	(*QualityDailyRow)(nil),             // 30: alert.policy.v1.QualityDailyRow
+	(*ListQualityDailyRequest)(nil),     // 31: alert.policy.v1.ListQualityDailyRequest
+	(*ListQualityDailyResponse)(nil),    // 32: alert.policy.v1.ListQualityDailyResponse
+	(*RollupQualityDailyRequest)(nil),   // 33: alert.policy.v1.RollupQualityDailyRequest
+	(*RollupQualityDailyResponse)(nil),  // 34: alert.policy.v1.RollupQualityDailyResponse
+	(*durationpb.Duration)(nil),         // 35: google.protobuf.Duration
+	(*timestamppb.Timestamp)(nil),       // 36: google.protobuf.Timestamp
+	(*structpb.Struct)(nil),             // 37: google.protobuf.Struct
 }
 var file_alert_policy_v1_policy_proto_depIdxs = []int32{
-	0, // 0: alert.policy.v1.RoutePolicy.matchers:type_name -> alert.policy.v1.LabelMatcher
-	8, // 1: alert.policy.v1.RoutePolicy.group_wait:type_name -> google.protobuf.Duration
-	8, // 2: alert.policy.v1.RoutePolicy.group_interval:type_name -> google.protobuf.Duration
-	8, // 3: alert.policy.v1.RoutePolicy.repeat_interval:type_name -> google.protobuf.Duration
-	0, // 4: alert.policy.v1.CreateRouteRequest.matchers:type_name -> alert.policy.v1.LabelMatcher
-	1, // 5: alert.policy.v1.ListRoutesResponse.routes:type_name -> alert.policy.v1.RoutePolicy
-	2, // 6: alert.policy.v1.PolicyService.CreateRoute:input_type -> alert.policy.v1.CreateRouteRequest
-	4, // 7: alert.policy.v1.PolicyService.ListRoutes:input_type -> alert.policy.v1.ListRoutesRequest
-	6, // 8: alert.policy.v1.PolicyService.SetRouteEnabled:input_type -> alert.policy.v1.SetRouteEnabledRequest
-	3, // 9: alert.policy.v1.PolicyService.CreateRoute:output_type -> alert.policy.v1.CreateRouteResponse
-	5, // 10: alert.policy.v1.PolicyService.ListRoutes:output_type -> alert.policy.v1.ListRoutesResponse
-	7, // 11: alert.policy.v1.PolicyService.SetRouteEnabled:output_type -> alert.policy.v1.SetRouteEnabledResponse
-	9, // [9:12] is the sub-list for method output_type
-	6, // [6:9] is the sub-list for method input_type
-	6, // [6:6] is the sub-list for extension type_name
-	6, // [6:6] is the sub-list for extension extendee
-	0, // [0:6] is the sub-list for field type_name
+	0,  // 0: alert.policy.v1.RoutePolicy.matchers:type_name -> alert.policy.v1.LabelMatcher
+	35, // 1: alert.policy.v1.RoutePolicy.group_wait:type_name -> google.protobuf.Duration
+	35, // 2: alert.policy.v1.RoutePolicy.group_interval:type_name -> google.protobuf.Duration
+	35, // 3: alert.policy.v1.RoutePolicy.repeat_interval:type_name -> google.protobuf.Duration
+	0,  // 4: alert.policy.v1.CreateRouteRequest.matchers:type_name -> alert.policy.v1.LabelMatcher
+	1,  // 5: alert.policy.v1.ListRoutesResponse.routes:type_name -> alert.policy.v1.RoutePolicy
+	36, // 6: alert.policy.v1.PolicyRevision.created_at:type_name -> google.protobuf.Timestamp
+	37, // 7: alert.policy.v1.PolicyRevision.snapshot:type_name -> google.protobuf.Struct
+	37, // 8: alert.policy.v1.PolicyRevision.diff:type_name -> google.protobuf.Struct
+	9,  // 9: alert.policy.v1.ListPolicyRevisionsResponse.revisions:type_name -> alert.policy.v1.PolicyRevision
+	36, // 10: alert.policy.v1.SimulatedDecision.occurred_at:type_name -> google.protobuf.Timestamp
+	12, // 11: alert.policy.v1.SimulatedDecision.receivers:type_name -> alert.policy.v1.SimulatedReceiver
+	36, // 12: alert.policy.v1.EscalationPreviewItem.created_at:type_name -> google.protobuf.Timestamp
+	36, // 13: alert.policy.v1.SimulatePolicyResponse.from:type_name -> google.protobuf.Timestamp
+	36, // 14: alert.policy.v1.SimulatePolicyResponse.to:type_name -> google.protobuf.Timestamp
+	13, // 15: alert.policy.v1.SimulatePolicyResponse.decisions:type_name -> alert.policy.v1.SimulatedDecision
+	14, // 16: alert.policy.v1.SimulatePolicyResponse.escalation_preview:type_name -> alert.policy.v1.EscalationPreviewItem
+	16, // 17: alert.policy.v1.ValidatePoliciesResponse.issues:type_name -> alert.policy.v1.PolicyIssue
+	36, // 18: alert.policy.v1.PolicyRollout.updated_at:type_name -> google.protobuf.Timestamp
+	19, // 19: alert.policy.v1.ListRolloutsResponse.rollouts:type_name -> alert.policy.v1.PolicyRollout
+	19, // 20: alert.policy.v1.SetRolloutResponse.rollout:type_name -> alert.policy.v1.PolicyRollout
+	36, // 21: alert.policy.v1.GetQualityNoiseResponse.from:type_name -> google.protobuf.Timestamp
+	36, // 22: alert.policy.v1.GetQualityNoiseResponse.to:type_name -> google.protobuf.Timestamp
+	36, // 23: alert.policy.v1.QualityDailyRow.computed_at:type_name -> google.protobuf.Timestamp
+	30, // 24: alert.policy.v1.ListQualityDailyResponse.days:type_name -> alert.policy.v1.QualityDailyRow
+	30, // 25: alert.policy.v1.RollupQualityDailyResponse.day:type_name -> alert.policy.v1.QualityDailyRow
+	2,  // 26: alert.policy.v1.PolicyService.CreateRoute:input_type -> alert.policy.v1.CreateRouteRequest
+	4,  // 27: alert.policy.v1.PolicyService.ListRoutes:input_type -> alert.policy.v1.ListRoutesRequest
+	6,  // 28: alert.policy.v1.PolicyService.SetRouteEnabled:input_type -> alert.policy.v1.SetRouteEnabledRequest
+	8,  // 29: alert.policy.v1.PolicyService.ListPolicyRevisions:input_type -> alert.policy.v1.ListPolicyRevisionsRequest
+	11, // 30: alert.policy.v1.PolicyService.SimulatePolicy:input_type -> alert.policy.v1.SimulatePolicyRequest
+	17, // 31: alert.policy.v1.PolicyService.ValidatePolicies:input_type -> alert.policy.v1.ValidatePoliciesRequest
+	20, // 32: alert.policy.v1.PolicyService.ListRollouts:input_type -> alert.policy.v1.ListRolloutsRequest
+	22, // 33: alert.policy.v1.PolicyService.SetRollout:input_type -> alert.policy.v1.SetRolloutRequest
+	24, // 34: alert.policy.v1.PolicyService.DeleteRollout:input_type -> alert.policy.v1.DeleteRolloutRequest
+	26, // 35: alert.policy.v1.PolicyService.PreviewRollout:input_type -> alert.policy.v1.PreviewRolloutRequest
+	28, // 36: alert.policy.v1.PolicyService.GetQualityNoise:input_type -> alert.policy.v1.GetQualityNoiseRequest
+	31, // 37: alert.policy.v1.PolicyService.ListQualityDaily:input_type -> alert.policy.v1.ListQualityDailyRequest
+	33, // 38: alert.policy.v1.PolicyService.RollupQualityDaily:input_type -> alert.policy.v1.RollupQualityDailyRequest
+	3,  // 39: alert.policy.v1.PolicyService.CreateRoute:output_type -> alert.policy.v1.CreateRouteResponse
+	5,  // 40: alert.policy.v1.PolicyService.ListRoutes:output_type -> alert.policy.v1.ListRoutesResponse
+	7,  // 41: alert.policy.v1.PolicyService.SetRouteEnabled:output_type -> alert.policy.v1.SetRouteEnabledResponse
+	10, // 42: alert.policy.v1.PolicyService.ListPolicyRevisions:output_type -> alert.policy.v1.ListPolicyRevisionsResponse
+	15, // 43: alert.policy.v1.PolicyService.SimulatePolicy:output_type -> alert.policy.v1.SimulatePolicyResponse
+	18, // 44: alert.policy.v1.PolicyService.ValidatePolicies:output_type -> alert.policy.v1.ValidatePoliciesResponse
+	21, // 45: alert.policy.v1.PolicyService.ListRollouts:output_type -> alert.policy.v1.ListRolloutsResponse
+	23, // 46: alert.policy.v1.PolicyService.SetRollout:output_type -> alert.policy.v1.SetRolloutResponse
+	25, // 47: alert.policy.v1.PolicyService.DeleteRollout:output_type -> alert.policy.v1.DeleteRolloutResponse
+	27, // 48: alert.policy.v1.PolicyService.PreviewRollout:output_type -> alert.policy.v1.PreviewRolloutResponse
+	29, // 49: alert.policy.v1.PolicyService.GetQualityNoise:output_type -> alert.policy.v1.GetQualityNoiseResponse
+	32, // 50: alert.policy.v1.PolicyService.ListQualityDaily:output_type -> alert.policy.v1.ListQualityDailyResponse
+	34, // 51: alert.policy.v1.PolicyService.RollupQualityDaily:output_type -> alert.policy.v1.RollupQualityDailyResponse
+	39, // [39:52] is the sub-list for method output_type
+	26, // [26:39] is the sub-list for method input_type
+	26, // [26:26] is the sub-list for extension type_name
+	26, // [26:26] is the sub-list for extension extendee
+	0,  // [0:26] is the sub-list for field type_name
 }
 
 func init() { file_alert_policy_v1_policy_proto_init() }
@@ -631,7 +2787,7 @@ func file_alert_policy_v1_policy_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_alert_policy_v1_policy_proto_rawDesc), len(file_alert_policy_v1_policy_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   8,
+			NumMessages:   35,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
