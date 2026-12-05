@@ -30,6 +30,7 @@ import (
 	"github.com/example/alert-platform/internal/application/lifecycle"
 	"github.com/example/alert-platform/internal/application/notify"
 	"github.com/example/alert-platform/internal/application/processor"
+	"github.com/example/alert-platform/internal/application/quality"
 	"github.com/example/alert-platform/internal/application/relay"
 	"github.com/example/alert-platform/internal/application/retention"
 	"github.com/example/alert-platform/internal/application/telemetry"
@@ -132,6 +133,10 @@ func main() {
 			telemetrySvc.SetLeaser(store)
 			telemetrySvc.SetOwner(uuid.NewString())
 			group.Go(worker.Task{Name: "telemetry", Critical: false, Run: telemetrySvc.Run})
+
+			// P12-008: hourly daily-quality rollup (idempotent upserts).
+			group.Go(worker.Task{Name: "quality-rollup", Critical: false,
+				Run: quality.NewDailyService(postgres.NewQueryStore(pool)).Run})
 
 			if cfg.ClickhouseURL != "" {
 				ch := clickhouse.New(cfg.ClickhouseURL, cfg.ClickhouseDB, cfg.ClickhouseUser, cfg.ClickhousePassword)

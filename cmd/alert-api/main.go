@@ -79,6 +79,9 @@ func main() {
 	httpv1.SetPolicySimulator(policysim.NewService(postgres.NewPolicyStore(pool), queryStore, postgres.NewStore(pool)).Simulate)
 	httpv1.SetPolicyValidator(policycheck.NewService(postgres.NewPolicyStore(pool)).Validate)
 	httpv1.SetPolicyNoise(quality.NewService(queryStore).Noise)
+	dailySvc := quality.NewDailyService(queryStore)
+	httpv1.SetPolicyDailyList(dailySvc.Daily)
+	httpv1.SetPolicyDailyRollup(dailySvc.RollupDay)
 	httpv1.SetQuerySvc(query.NewService(queryStore))
 	// P9-CH-01: history reads hit PG inside the retention window and the
 	// ClickHouse archive beyond it (nil archive = PG-only).

@@ -1493,3 +1493,26 @@ P9-CH-01 ClickHouse 归档（INC-007 联动）、P9-INT-01 真实集成（BLOCKE
 - **验证**：单测（费率四例含负值/零基线、窗口校验与默认值）+ PG
   `TestQualityNoiseReport`（3 告警→2 incident=0.3333、通知 3 条 1 静默、空窗与跨租户归零）
   + API 契约（401/403/400/200）；make check 全绿、lint 0、MANIFEST 重生成。
+
+---
+
+## 2026-12-06 · R41：P12-008 告警质量指标日滚存交付
+
+- **迁移 0019 `quality_daily`（schema 18→19）**：每租户每日一行，upsert 幂等——
+  `repeat_rate`（1−去重指纹/触发数）、`unacked_rate`（当日创建队列的首次 ACK 覆盖）、
+  `mtta_seconds`（**当日 ACK 队列**的 ack−created 均值；ACK 时刻取 audit_logs
+  `incident.ack` 的首条）、`incidents_closed`/`mttr_seconds`（**closed_at 队列**均值，
+  用精确的 closed_at 而非 updated_at）、`suppress_rate`、`false_positive_rate`
+  （关闭且从未 ACK 的代理指标）。定义全部写进 `ComputeDaily` 注释与 docs/05。
+- **纯计算可测**：`quality.ComputeDaily(tenant, day, DayInputs)` 与 DB 解耦——给定时间线
+  直接算出预期 MTTA/MTTR（验收口径）；四舍五入 4 位、0/0→0。
+- **调度**：`DailyService.Run` 每小时对「近 48h 有 firing 的租户」补算昨/今日（幂等，
+  失败记日志下轮重试），挂进 worker maintenance 任务（非关键，不影响主链路）。
+- **API**：`GET /policies/v1/quality/daily?from=&to=`（policies:read，日期粒度，from==to
+  合法）与 `POST /policies/v1/quality/rollup?day=`（policies:write，手工重算，default 昨天）；
+  YYYY-MM-DD 或 RFC3339。
+- **验证**：`TestComputeDailyTimeline`（10 触发/8 指纹→0.2、5 建/3 首 ACK→0.4、
+  MTTA 100s/MTTR 100s、抑制 0.4、误报 0.3333；空时间线全 0）+ 幂等/调度/窗口单测 +
+  PG `TestQualityDailyRollup`（直插实例/双 firing 转移/3 通知 1 抑制/3 incident+ACK 审计
+  → 全部指标命中，重跑仍一行，邻日归零，调度输入命中）+ API 契约；migrate_test 19；
+  make check 全绿、lint 0、MANIFEST 重生成。
