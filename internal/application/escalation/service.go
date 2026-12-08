@@ -16,6 +16,13 @@ import (
 // EscalateAfter is the ladder interval (docs/13 INC-005 验收值).
 const EscalateAfter = 5 * time.Minute
 
+// MaxStage bounds the ladder. An incident nobody ever acknowledges must not
+// page forever: on k3s43 the ladder had reached stage 25 on incidents that
+// were hours old, which floods every configured channel every 5 minutes
+// indefinitely. At the cap the incident stays open and visible (it still shows
+// in the console and still counts in quality metrics) — only the paging stops.
+const MaxStage = 5
+
 // Store is the escalation persistence port.
 type Store interface {
 	EscalatableIncidents(ctx context.Context, every time.Duration) ([]EscalationCandidate, error)
@@ -102,6 +109,10 @@ func (s *Service) RunOnce(ctx context.Context) {
 		return
 	}
 	for _, c := range cands {
+		if c.CurrentStage >= MaxStage {
+			// Already at the top of the ladder: stop paging, keep the incident.
+			continue
+		}
 		if err := s.store.RecordEscalation(ctx, c, 0); err != nil {
 			logx.CtxError(ctx, "escalation record failed", logx.ErrKey, err, "incident", c.IncidentID)
 			continue

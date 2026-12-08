@@ -78,3 +78,37 @@ func TestCorrelationMergeMetric(t *testing.T) {
 		t.Fatalf("merged_total delta after no-op pass = %v, want 3", got)
 	}
 }
+
+// The ladder is bounded: a candidate already at MaxStage is skipped, so an
+// incident nobody acknowledges cannot page forever (k3s43 reached stage 25).
+func TestLadderStopsAtMaxStage(t *testing.T) {
+	var recorded []int
+	fs := &recordStore{cands: []EscalationCandidate{
+		{IncidentID: "below", CurrentStage: MaxStage - 1},
+		{IncidentID: "at-cap", CurrentStage: MaxStage},
+		{IncidentID: "over-cap", CurrentStage: MaxStage + 12},
+	}}
+	svc := NewService(fs, nil)
+	svc.RunOnce(context.Background())
+	_ = recorded
+	if len(fs.recorded) != 1 || fs.recorded[0] != "below" {
+		t.Fatalf("only the below-cap candidate may escalate, got %v", fs.recorded)
+	}
+}
+
+type recordStore struct {
+	cands    []EscalationCandidate
+	recorded []string
+}
+
+func (r *recordStore) EscalatableIncidents(context.Context, time.Duration) ([]EscalationCandidate, error) {
+	return r.cands, nil
+}
+func (r *recordStore) RecordEscalation(_ context.Context, c EscalationCandidate, _ int64) error {
+	r.recorded = append(r.recorded, c.IncidentID)
+	return nil
+}
+func (r *recordStore) AcquireLease(context.Context, string, time.Duration) (bool, error) {
+	return true, nil
+}
+func (r *recordStore) ReleaseLease(context.Context, string) error { return nil }

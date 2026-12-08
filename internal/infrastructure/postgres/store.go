@@ -1720,6 +1720,14 @@ func (s *Store) EscalatableIncidents(ctx context.Context, every time.Duration) (
 		WHERE i.status='open'
 		  AND i.created_at < now() - $1::interval
 		  AND COALESCE((SELECT max(e.notified_at) FROM incident_escalations e WHERE e.incident_id=i.id), i.created_at) < now() - $1::interval
+		  -- Only escalate incidents that still carry a live alert. Without this
+		  -- an incident whose alerts all resolved stays 'open' (nothing closes
+		  -- it automatically) and keeps climbing the ladder forever — observed
+		  -- on k3s43: 34 fully-resolved incidents at stage 23, which then flood
+		  -- every configured channel the moment one is added.
+		  AND EXISTS (SELECT 1 FROM incident_alerts ia
+		              JOIN alert_instances ai ON ai.id = ia.alert_instance_id
+		              WHERE ia.incident_id = i.id AND ai.monitor_state <> 'resolved')
 		ORDER BY i.created_at
 		LIMIT 200`,
 		secondsOf(every))
@@ -1883,6 +1891,11 @@ func (s *Store) EscalationPreview(ctx context.Context, tenantID string, every ti
 		  AND i.created_at < $2::timestamptz - ($3::bigint * interval '1 second')
 		  AND COALESCE((SELECT max(e.notified_at) FROM incident_escalations e WHERE e.incident_id=i.id), i.created_at)
 		      < $2::timestamptz - ($3::bigint * interval '1 second')
+		  -- Same live-alert guard as EscalatableIncidents: the preview must not
+		  -- promise escalations the real scanner will skip.
+		  AND EXISTS (SELECT 1 FROM incident_alerts ia
+		              JOIN alert_instances ai ON ai.id = ia.alert_instance_id
+		              WHERE ia.incident_id = i.id AND ai.monitor_state <> 'resolved')
 		ORDER BY i.created_at
 		LIMIT 200`, tenantID, at, secondsOf(every))
 	if err != nil {
