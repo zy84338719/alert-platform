@@ -68,9 +68,80 @@ views.home = {
       card("来源健康", degraded === 0 ? "全部正常" : (degraded + " 异常"), "health_status 非 ok 的来源数") +
       '</div><div class="card mt"><b>Edge 缓冲水位</b>' +
       (edgeRows || '<span class="muted">无 edge 上报（Edge 接入后每分钟心跳）。</span>') +
-      "</div>";
+      "</div>" +
+      '<div class="card mt"><b>趋势（近 1 小时）</b><span class="muted"> — 平台自身指标，来自指标中心</span></div>' +
+      '<div id="home-trends" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px"></div>' +
+      '<div class="card mt"><b>活跃告警分布（按命名空间）</b><div id="dist-body" class="mt"><span class="muted">统计中…</span></div></div>';
+    loadHomeTrends();
+    loadHomeDist();
   },
 };
+
+// Home dashboards: three platform trends + one distribution bar list. Both are
+// best-effort — a missing Prometheus shows the reason inline instead of
+// breaking the page.
+async function loadHomeTrends() {
+  const box = document.getElementById("home-trends");
+  if (!box) return;
+  const specs = [
+    ["ingest_events_rate", "摄入速率", "events/s"],
+    ["consumer_lag", "消费延迟", "events"],
+    ["processor_p95", "处理 P95", "s"],
+  ];
+  const end = Math.floor(Date.now() / 1000);
+  const start = end - 3600;
+  const cards = await Promise.all(specs.map(async ([m, title, unit]) => {
+    try {
+      const res = await api("GET", "/metrics/v1/query?metric=" + encodeURIComponent(m) +
+        "&start=" + start + "&end=" + end + "&step=60");
+      return '<div class="card"><b>' + esc(title) + '</b> <span class="muted">' + esc(unit) + "</span>" + sparkSvg(res) + "</div>";
+    } catch (e) {
+      return '<div class="card"><b>' + esc(title) + '</b><p class="muted">' + esc(e.message) + "</p></div>";
+    }
+  }));
+  box.innerHTML = cards.join("");
+}
+
+function sparkSvg(res) {
+  const s = (res.series || [])[0];
+  const pts = (s && s.points) || [];
+  if (!pts.length) return '<p class="muted">该时间窗暂无数据。</p>';
+  const W = 320, H = 90, P = 6;
+  const xs = pts.map((p) => p.timestamp), ys = pts.map((p) => p.value);
+  const minX = Math.min.apply(null, xs), maxX = Math.max.apply(null, xs);
+  const maxY = Math.max.apply(null, ys.concat([1e-9])), minY = Math.min.apply(null, ys.concat([0]));
+  const x = (v) => P + ((v - minX) / (maxX - minX || 1)) * (W - 2 * P);
+  const y = (v) => H - P - ((v - minY) / (maxY - minY || 1)) * (H - 2 * P);
+  const line = pts.map((p) => x(p.timestamp).toFixed(1) + "," + y(p.value).toFixed(1)).join(" ");
+  const last = pts[pts.length - 1].value;
+  return '<div style="font-size:20px;margin:4px 0">' + esc(last.toFixed(3)) + "</div>" +
+    '<svg viewBox="0 0 ' + W + " " + H + '" style="width:100%;height:auto">' +
+    '<polyline fill="none" stroke="#2563eb" stroke-width="1.6" points="' + line + '"/></svg>';
+}
+
+async function loadHomeDist() {
+  const box = document.getElementById("dist-body");
+  if (!box) return;
+  try {
+    const res = await api("GET", "/alerts/v1?page_size=200");
+    const counts = {};
+    for (const a of (res.alerts || [])) {
+      if (a.monitor_state !== "firing") continue;
+      const ns = (a.labels || {}).namespace || "(cluster)";
+      counts[ns] = (counts[ns] || 0) + 1;
+    }
+    const rows = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 8);
+    if (!rows.length) { box.innerHTML = '<span class="muted">无 firing 告警。</span>'; return; }
+    const max = rows[0][1];
+    box.innerHTML = rows.map(([ns, n]) =>
+      '<div style="display:flex;align-items:center;gap:10px;margin:3px 0">' +
+      '<span class="muted" style="width:170px;text-align:right">' + esc(ns) + "</span>" +
+      '<span style="display:inline-block;height:12px;border-radius:3px;background:#2563eb;width:' +
+      (Math.max(4, Math.round((n / max) * 240))) + 'px"></span><b>' + n + "</b></div>").join("");
+  } catch (e) {
+    box.innerHTML = '<span class="error">' + esc(e.message) + "</span>";
+  }
+}
 
 function card(title, value, hint) {
   return '<div class="card"><b>' + esc(title) + '</b>' +
@@ -788,6 +859,111 @@ document.getElementById("login").onsubmit = async (e) => {
     loginError("登录失败：" + err.message + "（本次提交 " + raw.length + " 位，正确令牌为 48 位）");
   }
 };
+
+// ---------------------------------------------------------------- rules (P13)
+
+// Metric alert rules: whitelisted metric + threshold + duration. The worker
+// evaluates them against Prometheus and feeds the verdict back into the ingest
+// pipeline, so a hit is an ordinary alert (same dedupe/correlation/notify).
+views.rules = {
+  async render(main) {
+    let metrics = [];
+    try {
+      const cat = await api("GET", "/metrics/v1/catalog");
+      metrics = cat.metrics || [];
+    } catch (e) {
+      metrics = [];
+    }
+    const opts = metrics.map((m) =>
+      '<option value="' + esc(m.name) + '">' + esc(m.name) + " — " + esc(m.description) + "</option>").join("");
+    main.innerHTML =
+      '<div class="card"><b>新建指标规则</b>' +
+      '<p class="muted">规则 = 白名单指标 + 比较条件 + 持续时间。命中后由 worker 评估并回灌统一告警链路，' +
+      '与供应商推送使用同一套去重 / 关联 / 通知语义；PromQL 不接受前端输入。</p>' +
+      '<form class="inline" id="rule-form">' +
+      '<label>名称<input id="rf-name" required placeholder="如 摄入速率归零" style="width:160px"></label>' +
+      '<label>指标<select id="rf-metric" style="max-width:320px">' + (opts || '<option value="">（指标中心不可用）</option>') + "</select></label>" +
+      '<label>条件<select id="rf-cmp"><option value="gt">&gt;</option><option value="ge">≥</option>' +
+      '<option value="lt">&lt;</option><option value="le">≤</option></select></label>' +
+      '<label>阈值<input id="rf-thr" type="number" step="any" value="1" style="width:90px"></label>' +
+      '<label>持续(秒)<input id="rf-for" type="number" value="60" min="0" max="3600" style="width:90px"></label>' +
+      '<label>级别<select id="rf-sev"><option>WARNING</option><option>ERROR</option>' +
+      '<option>CRITICAL</option><option>INFO</option></select></label>' +
+      '<label>命名空间<input id="rf-ns" placeholder="可选" style="width:120px"></label>' +
+      '<label>集群<input id="rf-cluster" placeholder="k3s43" style="width:110px"></label>' +
+      '<button class="primary">创建</button></form>' +
+      '<div id="rule-error" class="error"></div></div>' +
+      '<div id="rule-list"><p class="muted">加载中…</p></div>';
+
+    const err = (m) => { document.getElementById("rule-error").textContent = m || ""; };
+    document.getElementById("rule-form").onsubmit = async (e) => {
+      e.preventDefault();
+      err("");
+      const body = {
+        name: document.getElementById("rf-name").value.trim(),
+        metric: document.getElementById("rf-metric").value,
+        comparator: document.getElementById("rf-cmp").value,
+        threshold: parseFloat(document.getElementById("rf-thr").value),
+        for_seconds: parseInt(document.getElementById("rf-for").value, 10) || 0,
+        severity: document.getElementById("rf-sev").value,
+        namespace: document.getElementById("rf-ns").value.trim(),
+        cluster_id: document.getElementById("rf-cluster").value.trim(),
+      };
+      try {
+        await api("POST", "/rules/v1", body);
+        document.getElementById("rf-name").value = "";
+        await loadRules();
+      } catch (e2) {
+        err("创建失败：" + e2.message);
+      }
+    };
+    await loadRules();
+  },
+};
+
+async function loadRules() {
+  const box = document.getElementById("rule-list");
+  if (!box) return;
+  let rules = [];
+  try {
+    const res = await api("GET", "/rules/v1");
+    rules = res.rules || [];
+  } catch (e) {
+    box.innerHTML = '<p class="error">规则列表不可用：' + esc(e.message) + "</p>";
+    return;
+  }
+  if (!rules.length) {
+    box.innerHTML = '<div class="card"><span class="muted">还没有规则。创建后 worker 每 30s 评估一次。</span></div>';
+    return;
+  }
+  const ops = { gt: ">", ge: "≥", lt: "<", le: "≤" };
+  const rows = rules.map((r) =>
+    "<tr><td>" + esc(r.name) + "</td><td>" + esc(r.metric) + "</td>" +
+    "<td>" + esc(ops[r.comparator] || r.comparator) + " " + esc(String(r.threshold)) + "</td>" +
+    "<td>" + esc(String(r.for_seconds)) + "s</td><td>" + esc(r.severity) + "</td>" +
+    "<td>" + (r.enabled ? '<span class="badge firing">启用</span>' : '<span class="badge resolved">停用</span>') + "</td>" +
+    '<td><button data-toggle="' + esc(r.rule_id) + '" data-on="' + (r.enabled ? "0" : "1") + '">' +
+    (r.enabled ? "停用" : "启用") + "</button> " +
+    '<button data-del="' + esc(r.rule_id) + '">删除</button></td></tr>').join("");
+  box.innerHTML = '<table><tr><th>名称</th><th>指标</th><th>条件</th><th>持续</th><th>级别</th><th>状态</th><th>操作</th></tr>' + rows + "</table>";
+  box.querySelectorAll("button[data-toggle]").forEach((b) => {
+    b.onclick = async () => {
+      try {
+        await api("PATCH", "/rules/v1/" + b.dataset.toggle, { enabled: b.dataset.on === "1" });
+        await loadRules();
+      } catch (e) { alert("操作失败：" + e.message); }
+    };
+  });
+  box.querySelectorAll("button[data-del]").forEach((b) => {
+    b.onclick = async () => {
+      if (!confirm("删除该规则？")) return;
+      try {
+        await api("DELETE", "/rules/v1/" + b.dataset.del);
+        await loadRules();
+      } catch (e) { alert("删除失败：" + e.message); }
+    };
+  });
+}
 
 window.addEventListener("hashchange", route);
 whoami().then(route);

@@ -22,17 +22,21 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oekit/logx"
 	oekitmetrics "github.com/oekit/metrics"
 
 	"github.com/example/alert-platform/internal/application/archive"
 	"github.com/example/alert-platform/internal/application/escalation"
 	"github.com/example/alert-platform/internal/application/health"
+	"github.com/example/alert-platform/internal/application/ingest"
 	"github.com/example/alert-platform/internal/application/lifecycle"
+	"github.com/example/alert-platform/internal/application/metricsquery"
 	"github.com/example/alert-platform/internal/application/notify"
 	"github.com/example/alert-platform/internal/application/processor"
 	"github.com/example/alert-platform/internal/application/quality"
 	"github.com/example/alert-platform/internal/application/relay"
 	"github.com/example/alert-platform/internal/application/retention"
+	"github.com/example/alert-platform/internal/application/rules"
 	"github.com/example/alert-platform/internal/application/telemetry"
 	"github.com/example/alert-platform/internal/application/worker"
 	"github.com/example/alert-platform/internal/infrastructure/channel"
@@ -40,6 +44,7 @@ import (
 	"github.com/example/alert-platform/internal/infrastructure/kafka"
 	"github.com/example/alert-platform/internal/infrastructure/platform"
 	"github.com/example/alert-platform/internal/infrastructure/postgres"
+	"github.com/example/alert-platform/internal/infrastructure/promclient"
 )
 
 // version is injected at image build time via -ldflags "-X main.version=..." (Dockerfile/CI).
@@ -137,6 +142,22 @@ func main() {
 			// P12-008: hourly daily-quality rollup (idempotent upserts).
 			group.Go(worker.Task{Name: "quality-rollup", Critical: false,
 				Run: quality.NewDailyService(postgres.NewQueryStore(pool)).Run})
+
+			// P13 治理/规则配置: evaluate the tenant metric rules and feed the
+			// verdicts back through the normal ingest pipeline (a rule hit is an
+			// ordinary alert: receipts dedupe, correlation, incidents, notify).
+			// Needs the metrics center, i.e. a Prometheus HTTP API.
+			if cfg.PrometheusURL != "" {
+				engine := rules.NewEngine(
+					postgres.NewRuleStore(pool),
+					metricsquery.NewService(promclient.New(cfg.PrometheusURL)),
+					ingest.NewService(kafka.NewProducer(brokers, cfg.KafkaTopic)),
+					store, uuid.NewString())
+				group.Go(worker.Task{Name: "rule-engine", Critical: false, Run: engine.Run})
+			} else {
+				logx.CtxWarn(ctx, "rule engine DISABLED (ALERT_PROMETHEUS_URL empty); metric rules will not be evaluated",
+					"component", platform.ComponentWorker)
+			}
 
 			if cfg.ClickhouseURL != "" {
 				ch := clickhouse.New(cfg.ClickhouseURL, cfg.ClickhouseDB, cfg.ClickhouseUser, cfg.ClickhousePassword)

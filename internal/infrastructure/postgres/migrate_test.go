@@ -54,6 +54,7 @@ var wantTables = []string{
 	"quality_daily",            // 0019 (P12-008 质量日滚存)
 	"policy_rollouts",          // 0020 (P12-007 策略灰度门)
 	"network_relations",        // 0021 (P12-002 网络证据边)
+	"alert_rules",              // 0023 (P13 规则配置：平台侧指标规则)
 }
 
 func absMigrations(t *testing.T) string {
@@ -93,16 +94,16 @@ func TestMigrateUpTwiceNoError(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first Up on clean database: %v", err)
 	}
-	if v1 != 22 {
-		t.Fatalf("version after first Up = %d, want 22 (0001..0022: P11 correlation lookup index)", v1)
+	if v1 != 23 {
+		t.Fatalf("version after first Up = %d, want 23 (0001..0023: P13 alert rules)", v1)
 	}
 
 	v2, err := Up(dsn, dir)
 	if err != nil {
 		t.Fatalf("second Up must not error (idempotent no-op): %v", err)
 	}
-	if v2 != 22 {
-		t.Fatalf("version after second Up = %d, want 22", v2)
+	if v2 != 23 {
+		t.Fatalf("version after second Up = %d, want 23", v2)
 	}
 
 	// SQL-level idempotency: execute the whole file again, bypassing the
@@ -142,6 +143,7 @@ func TestMigrateUpTwiceNoError(t *testing.T) {
 		"0020_policy_rollouts.up.sql",
 		"0021_network_relations.up.sql",
 		"0022_correlation_lookup_indexes.up.sql",
+		"0023_alert_rules.up.sql",
 	} {
 		b, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil {

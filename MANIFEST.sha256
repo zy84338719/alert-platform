@@ -7,10 +7,10 @@ fee1f5e76cebb8a0fc17feae876c450cb672119395909aeaa65a07700a45e7c4  ./.dockerignor
 cba1f6ea7c9cd7be153d81d017d72221345d7521bc45d2d4a3d593b60008558a  ./README.md
 ac54814d1a847a2fedae4ffed080caf926c16249827f3ec120226b5bcd990a9a  ./buf.gen.yaml
 10ec87ee3eda5c675247b1baae512c2079807eefdeadeb15b80cee4df604d4cf  ./buf.yaml
-1375418549fd1abf2007104eccca2d3b297feaf6dcc4cec40f2b63c6513f7dc5  ./cmd/alert-api/main.go
+c291b244bb3202cdd32054f90e77dc0dc7466e6561646e9434b9410cbbc065c1  ./cmd/alert-api/main.go
 9c9a5a35ee663a1e6a903445da196afc8d581506a44858c50cc3e0da09c6a8eb  ./cmd/alert-edge/main.go
 58b5355e4dab67c52d16424297c2fb2bbef8715c4480cadefa802a1ac3df79d8  ./cmd/alert-migrate/main.go
-b092b92d8d364e5d463c4d1730b717bc6b0357918d9315a3622e9ab4c0708817  ./cmd/alert-worker/main.go
+0c8bdde95a78de20d554ab0801fd2a58df475afa65946014b6a27a6ec811d7f3  ./cmd/alert-worker/main.go
 a4b4132b1c9520b3513890345f6f8de3d6c431cfc90a22b964359f7930bba76e  ./cmd/alert-worker/profile.go
 bff47b0ef0a3eadbae1f5494a777be92de308a02e29ccbba4e7a4fe473e94bdf  ./cmd/alert-worker/profile_test.go
 cea8e40ddff0f375821cd77741456e9166fd5a757925905b782d92912a6d55d6  ./cmd/loadgen/main.go
@@ -129,10 +129,10 @@ b70b0e207dc7a20f3d98eb8cc4d6d157342178a308976cfbae64e5fb1a850a50  ./gen/go/alert
 3a09a9f7c751ae98117551e8bf90ea9c4985e8ff744cab2b3a31596758b9404e  ./go.mod
 eb567549f9b0818dc888eaecfd8664add1709b89795e5bb0f33f4bd91360ac8c  ./go.sum
 636d28eb18ca9c4451f44a09f9b5e3a03bf8f8209845a19d985796a40acbac3c  ./internal/adapter/doc.go
-b0139666ed1640a4dccdfef3d32dbbc59249edf32cbe059708edc21cf57df565  ./internal/adapter/inbound/http/console/app.js
+ec4b0143fe2dcbda77ca978d19389e11df773bd39d8fb8ed58be1f119d4690f8  ./internal/adapter/inbound/http/console/app.js
 d6523095bf962b11eea872e4953d298bfc9d3b65826c88701f4081f216641ea4  ./internal/adapter/inbound/http/console/console.go
 0a6fc088a208f4592c7d39459fa47242d618db3ef5fc31d4e63cff1b36c110e5  ./internal/adapter/inbound/http/console/console_test.go
-711b2f3672450a06b5e5f7bc58377c2592099a85249a0f86bb4d81dfc6e77064  ./internal/adapter/inbound/http/console/index.html
+5436ccab671eb03c443b6845e43808f19a98237b8d66a334ef63c817f195d20e  ./internal/adapter/inbound/http/console/index.html
 b943f630d3e5bcf7186f0e2f56815d6937ebddac1a08910bc67dc50b1c81f70a  ./internal/adapter/inbound/http/console/style.css
 f18484752605babd2644ee05c2bb319d8d3a51c773a32996f88cfe848c41e6d1  ./internal/adapter/inbound/http/edgegw/gateway.go
 54cd773e34b0bafaffd6e0ad9a90a36e7eec0dfb650834e2d8d8a41213768dec  ./internal/adapter/inbound/http/edgegw/gateway_test.go
@@ -173,6 +173,7 @@ e0b9552014dcd4aa3b25a344c2e0d19c518a7bee248ace1b4f5a5197d13f7dcf  ./internal/ada
 0372db9d3a3567259840189aebbffda834c29424dd45edcecc753bccb3ec702e  ./internal/adapter/inbound/http/v1/policy_sim_api_test.go
 71a9c6b959e2306efc90ab75d539b5849d8a12c366db9ebb34f16d3956329d67  ./internal/adapter/inbound/http/v1/query_service.go
 b0fb42746de66e856ada5a147ce889805f1cf84a46f8599938586a1302bcd034  ./internal/adapter/inbound/http/v1/respond.go
+1cb3ef8a5c6074f2db71a1de443226b26738f1c2fac0184b2d7c30c2b1fe3061  ./internal/adapter/inbound/http/v1/rules_api.go
 f4e891d7b475fac8d7dcbc21b78b65a007091fdfdc112229469f2566838dea91  ./internal/adapter/inbound/http/v1/silence_service.go
 2b17e8c519b5dd00d47598af715c397bde5486912e01f94192740eb6db3fb559  ./internal/adapter/inbound/http/v1/silence_time_test.go
 be7d9fb52ddd476ef6b2e7526575778f29b4685e8c81b592bfb1fa30d09c1960  ./internal/adapter/inbound/http/v1/source_service.go
@@ -244,6 +245,8 @@ e49063c3886323873d22cc0a964588a13aba54c66718a6cbb5a70385c1728eee  ./internal/app
 459d91adedfd07b0aaaa7fd18349a5fad6fc498bbacde9d824ce425fd466033a  ./internal/application/rollout/rollout_test.go
 c829eff91685ed4566ed024f6a9014b51b497a370721aa5cc447846d9a5610c0  ./internal/application/routing/routing_test.go
 5b823978976e01884b5e8f9fcac65647adb7b52b468805cf982ebadf8388b047  ./internal/application/routing/service.go
+432e2c4bc50c01e5497b77f0cacbd81d257f2b39756016f287a476e709bd520c  ./internal/application/rules/service.go
+0ee03c9783e93922ddf476024bc9509cb74fc8ce0ff3491d014ec763a35cf345  ./internal/application/rules/service_test.go
 b7db0d65a8afe9808c75726a180d55b42607e9633552c9e1fc9138ee69d2640a  ./internal/application/sourcereg/cache.go
 a33591867db81f14f5abc9187977c27dca50436d98db0f24f0238b44aac7d277  ./internal/application/sourcereg/cache_test.go
 cff0b2692f168861485d113d65605b524517eed3b59a923da5801cd7c601ae35  ./internal/application/sourcereg/service.go
@@ -307,7 +310,7 @@ a8f3816f7b27d40362d33fa6999342ccf5a81d4d4d2c469d0ef59a16e7a30f67  ./internal/inf
 0a94b04393e0efe83ffe5145938f42b86621315efb6a6d46c43d04012b4c33f7  ./internal/infrastructure/postgres/lifecycle_store.go
 32267f26332640bfb8c2d4c556367304bec024b21f2e2ae73a71f23d01b251a9  ./internal/infrastructure/postgres/lifecycle_store_test.go
 658dc6f412931c14eaee720e56148868d010a852986d656b98309623c512f26d  ./internal/infrastructure/postgres/migrate.go
-4f2118e460215cd151c05c4a5bd559a8ef823fe1af3bed1c97f4c87ed3851320  ./internal/infrastructure/postgres/migrate_test.go
+1b575288733da28f1e61295755f422bbd93c24cf4ab78855881e660789b4dd45  ./internal/infrastructure/postgres/migrate_test.go
 298f51cf9248b7f7207687bdae902ddd207c59ab7fd14061abc88f000e879443  ./internal/infrastructure/postgres/network_correlation_test.go
 d38bd5d5c680a4d5fab40d099a0140fd9b5de933bf125bfacb25de4c23859892  ./internal/infrastructure/postgres/network_store.go
 52fbe1fad2f22e5708c98578b15009a7910b46e1c5054a95702bec5840ab453c  ./internal/infrastructure/postgres/notify_test.go
@@ -323,6 +326,7 @@ f48dfd10914f5749d7704c974b014f0437faf711b9f33f66d9f1b72f120d84cb  ./internal/inf
 6673013813da130e3b434f5b0c0e3d0e74e47ac4bcef4405ebc3b1fbf60703fd  ./internal/infrastructure/postgres/quality_store.go
 b118fa1a8b780cdae8a815b187a7257dd0570efde34d65ffd4279b7063169057  ./internal/infrastructure/postgres/quality_test.go
 1a7f4660b2f0cfa23cbebe8c51f1add838da10b25338cc751857ecc03f165587  ./internal/infrastructure/postgres/query_store.go
+13a934fdd1237b1fad1cde2c7c22f6ebbebd341e0cf6dc46e9dbdda7140d035b  ./internal/infrastructure/postgres/rule_store.go
 1e2273d29244306b160aa6991f5b8d8cb2256bcb33853ed78b98657a841da00e  ./internal/infrastructure/postgres/source_store.go
 3167ac5f431fa80272fd80aa773f4fce80044a58bdd15e4bf326aaec4234ca3d  ./internal/infrastructure/postgres/source_store_test.go
 a6f1d49ecfde9553723e9d045cac09d82012d17c5b467a2ef88e9c2f13d80a0c  ./internal/infrastructure/postgres/store.go
@@ -374,6 +378,8 @@ cb4655e6cd227b10560b8775b9695fe2b833f901512897c764b01fc247653994  ./migrations/0
 3d3154b4132728a9b103b519737209c33d3d164c412d6cba3da9e14cf13c8c41  ./migrations/0021_network_relations.up.sql
 75a618e6645926468ec47542cbaad68d4e041a6436ee58babad90e1f0fd681d0  ./migrations/0022_correlation_lookup_indexes.down.sql
 6ea7612a0744fcd74fc3634d43eec977874a984c96730f432876429bfe0eb547  ./migrations/0022_correlation_lookup_indexes.up.sql
+ccd11a0fefec2ef4997871b9ead809054bbbf7e63ece1f1d74633f0307c5d4fc  ./migrations/0023_alert_rules.down.sql
+36dee06a9569b423fd36e8c299b14112d7376fc749b56f7f7ad001fedbbdd57f  ./migrations/0023_alert_rules.up.sql
 4b28ecaabbf1219cb8991865ee87f0057168feddd3ecad726df9223c1d24cb66  ./planning/DEVELOPMENT_LOG.md
 97d2cdb288b1a12f2a3502e5f1856a649ffcddad6ff7f4c9dffddda8d11fc579  ./planning/P0-评审纪要-2026-11-13.md
 f5d479698adb00a8b39e65993a964d411db432456ea12a1b46953b0e39ed35c9  ./planning/P10-P13-Production-Roadmap-2026-11-17.md
