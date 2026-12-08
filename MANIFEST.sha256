@@ -89,6 +89,7 @@ a08dd6a78703743a330036a599d0bf1d56864808b3e64de30fbf4e79e9482dc0  ./docs/adr/ADR
 33db4da5cc59d07daf591f6b3e9fa43b0d62a840c3d7e779e542f7d72d4e82fe  ./docs/adr/ADR-004-至少一次与Outbox.md
 a017b254743e301b455e92658fc9dcef3c7b7e2457d4c79d711703f296b1ea1e  ./docs/evidence/P10-cluster-verification-rpi-k3s-2026-11-19.md
 798dc4f6c12ccc9dd32d770c82ac9e915888da5f5d920e8d18701180848591fa  ./docs/evidence/P11-cluster-verification-rpi-k3s-2026-11-29.md
+4694683cbe8bfc6da947c7210b49a0866a2708e9c9d3b8bc69aa18c800971d38  ./docs/evidence/P11-rebalance-and-correlation-index-2026-12-08.md
 f6b4c5d2c345f1e8f50e01dd08a41a7f5c6f47ec078a5a9004816db31606b321  ./docs/evidence/P12-console-verification-2026-12-06.md
 335f5dedb806344d7b3247e88dd169b5451b65f354536f5797f76f4ff1f95941  ./docs/evidence/P8-cluster-verification-rpi-k3s-2026-11-15.md
 eca270a28bd8b858466080993c7939f3e7bee4370dfc4b88b4da1e672357763d  ./docs/evidence/P9-ch-archive-drill-2026-11-17.md
@@ -129,7 +130,8 @@ b70b0e207dc7a20f3d98eb8cc4d6d157342178a308976cfbae64e5fb1a850a50  ./gen/go/alert
 eb567549f9b0818dc888eaecfd8664add1709b89795e5bb0f33f4bd91360ac8c  ./go.sum
 636d28eb18ca9c4451f44a09f9b5e3a03bf8f8209845a19d985796a40acbac3c  ./internal/adapter/doc.go
 a308318f8289b4a7886be05b9aaa2c20e7ab83d225599896c850dec0efdd20b2  ./internal/adapter/inbound/http/console/app.js
-aeebe736ede08ee73c68da170e92b9fad24854dc391851d7560418fb21d43e30  ./internal/adapter/inbound/http/console/console.go
+d6523095bf962b11eea872e4953d298bfc9d3b65826c88701f4081f216641ea4  ./internal/adapter/inbound/http/console/console.go
+0a6fc088a208f4592c7d39459fa47242d618db3ef5fc31d4e63cff1b36c110e5  ./internal/adapter/inbound/http/console/console_test.go
 4529e8a8a46a59e0d178031d9671f79b920ec93bd0073a26b3f62f1a87efe66f  ./internal/adapter/inbound/http/console/index.html
 b943f630d3e5bcf7186f0e2f56815d6937ebddac1a08910bc67dc50b1c81f70a  ./internal/adapter/inbound/http/console/style.css
 f18484752605babd2644ee05c2bb319d8d3a51c773a32996f88cfe848c41e6d1  ./internal/adapter/inbound/http/edgegw/gateway.go
@@ -305,7 +307,7 @@ a8f3816f7b27d40362d33fa6999342ccf5a81d4d4d2c469d0ef59a16e7a30f67  ./internal/inf
 0a94b04393e0efe83ffe5145938f42b86621315efb6a6d46c43d04012b4c33f7  ./internal/infrastructure/postgres/lifecycle_store.go
 32267f26332640bfb8c2d4c556367304bec024b21f2e2ae73a71f23d01b251a9  ./internal/infrastructure/postgres/lifecycle_store_test.go
 658dc6f412931c14eaee720e56148868d010a852986d656b98309623c512f26d  ./internal/infrastructure/postgres/migrate.go
-357e654fd8603903402eea94e68be532a7c0caaf2602bdf683270df863232fbd  ./internal/infrastructure/postgres/migrate_test.go
+4f2118e460215cd151c05c4a5bd559a8ef823fe1af3bed1c97f4c87ed3851320  ./internal/infrastructure/postgres/migrate_test.go
 298f51cf9248b7f7207687bdae902ddd207c59ab7fd14061abc88f000e879443  ./internal/infrastructure/postgres/network_correlation_test.go
 d38bd5d5c680a4d5fab40d099a0140fd9b5de933bf125bfacb25de4c23859892  ./internal/infrastructure/postgres/network_store.go
 52fbe1fad2f22e5708c98578b15009a7910b46e1c5054a95702bec5840ab453c  ./internal/infrastructure/postgres/notify_test.go
@@ -370,7 +372,9 @@ d2cb5dc505daaf9fab20db0bf5a17fa68ca28362a90b4c7bcb8aefdc8dc5be5a  ./migrations/0
 cb4655e6cd227b10560b8775b9695fe2b833f901512897c764b01fc247653994  ./migrations/0020_policy_rollouts.up.sql
 646b9455671e22e2eb65f299edd6aa517255cf93b2efb1084b96df3796319bc6  ./migrations/0021_network_relations.down.sql
 3d3154b4132728a9b103b519737209c33d3d164c412d6cba3da9e14cf13c8c41  ./migrations/0021_network_relations.up.sql
-d63eedba7704c78af11ea832f5f327367ceecb6f6e0c3e2a8db12b743de868b4  ./planning/DEVELOPMENT_LOG.md
+75a618e6645926468ec47542cbaad68d4e041a6436ee58babad90e1f0fd681d0  ./migrations/0022_correlation_lookup_indexes.down.sql
+6ea7612a0744fcd74fc3634d43eec977874a984c96730f432876429bfe0eb547  ./migrations/0022_correlation_lookup_indexes.up.sql
+4b28ecaabbf1219cb8991865ee87f0057168feddd3ecad726df9223c1d24cb66  ./planning/DEVELOPMENT_LOG.md
 97d2cdb288b1a12f2a3502e5f1856a649ffcddad6ff7f4c9dffddda8d11fc579  ./planning/P0-评审纪要-2026-11-13.md
 f5d479698adb00a8b39e65993a964d411db432456ea12a1b46953b0e39ed35c9  ./planning/P10-P13-Production-Roadmap-2026-11-17.md
 49ebcc355985d9b971cb10d46fc07e01444023fcd1787c50a81634d1d9a73ee9  ./planning/P3-v03-评审材料-2026-11-14.md

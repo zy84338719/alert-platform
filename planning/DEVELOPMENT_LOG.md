@@ -1632,3 +1632,26 @@ P9-CH-01 ClickHouse 归档（INC-007 联动）、P9-INT-01 真实集成（BLOCKE
 - **范围说明**：真实 DeepFlow 拓扑拉取（企业版能力）随 **ARC-002** 联调；本任务验收口径为
   fixtures 先行（网络边证据行 + 人工解除 + fixtures 单测），已满足。至此 **P12-001..011
   全部 DONE**。
+
+---
+
+## 2026-12-08 · R47：P11 分布式验证（运行中扩缩容）+ correlation 查询缺索引修复
+
+- **扩缩容守恒演练**（本地真实栈，PG 55432 / Kafka 19092）：topic 6 分区、单 group，
+  500 EPS 持续 90s，**t=20s 1→3 副本扩、t=40s 3→2 副本缩**，全程不停流量。
+  结果 `kafka_offsets = receipts = 45000`、DLQ=0、两次 rebalance 后无丢失无重复；
+  积压 16486 在 45s 内排空（本机单机约 690 EPS 处理上限）。
+  ⇒ 「Processor 扩容」的正确性面成立；**容量面仍须 perf 集群**（本机 5 副本 2000 EPS 长峰依旧积压）。
+- **修复的真缺陷：correlation 关联查询缺索引 → 高负载下静默失效**。压测期间每 30s
+  `correlation pass failed ... SQLSTATE 57014`：`CorrelationNodes` 的两个子查询按
+  `alert_instance_id` 查 `incident_alerts`，而该表只有 `(incident_id, alert_instance_id)` 主键
+  ⇒ 每个 firing 实例一次全表扫描。EXPLAIN ANALYZE 在 34,322 实例/34,322 关联行下
+  **37,247ms**，远超默认 `statement_timeout=5s`，于是告警量越大自动关联越不工作。
+- **修复**：迁移 `0022_correlation_lookup_indexes`
+  （`idx_incident_alerts_instance(alert_instance_id, tenant_id)`，tenant 作覆盖列）。
+  同库同查询 **37,247ms → 223ms（约 167×）**，两个子查询均转 Index Scan。
+  `migrate_test` 版本断言 21→22 并新增 `pg_indexes` 断言（索引被删即红）；lint 0 issues。
+- **证据**：`docs/evidence/P11-rebalance-and-correlation-index-2026-12-08.md`。
+- **43 集群（k3s43）实机验证**：同一镜像离线灌入三节点后部署（NodePort 暴露，复用集群共享 PG/Kafka），
+  schema 22、`/readyz` 200、`version=0.7.0-dev`、冒烟 3 事件 → 3 receipts / 3 firing 实例、
+  `consumer_lag=0`。该环境的内网落地清单不入本仓；未接 ClickHouse/Prometheus、未启用 Edge。
