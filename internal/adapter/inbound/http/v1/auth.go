@@ -46,6 +46,14 @@ func requirePerm(ctx context.Context, c *app.RequestContext, permission string) 
 	if err != nil {
 		switch err {
 		case authn.ErrUnauthenticated:
+			// Diagnosis aid, no secret material: an absent/garbled Authorization
+			// header and an unknown token both surface as a bare 401, which is
+			// indistinguishable in the access log. Recording presence + length
+			// (never the value) makes "the client sent nothing" measurable.
+			logx.CtxWarn(ctx, "authentication rejected",
+				"component", "alert-api", "permission", permission,
+				"auth_header_present", len(string(c.GetHeader("Authorization"))) > 0,
+				"token_len", len(token))
 			mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(40101, 401, "authentication required"))
 		case authn.ErrForbidden:
 			// id is nil on this branch (Require failed before returning one).
