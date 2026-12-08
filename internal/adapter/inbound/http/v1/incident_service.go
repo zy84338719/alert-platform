@@ -90,7 +90,10 @@ func ListIncidents(ctx context.Context, c *app.RequestContext) {
 	if !ok {
 		return
 	}
-	items, next, err := IncidentSvc.List(ctx, id.TenantID, req.GetStatus(), int(req.GetPageSize()), req.GetPageToken())
+	items, next, err := IncidentSvc.List(ctx, id.TenantID,
+		queryStr(c, "status", req.GetStatus()),
+		int(queryInt(c, "page_size", req.GetPageSize())),
+		queryStr(c, "page_token", req.GetPageToken()))
 	if err != nil {
 		failBadRequest(ctx, c, err)
 		return

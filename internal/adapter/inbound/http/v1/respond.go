@@ -15,6 +15,7 @@ package v1
 import (
 	"context"
 	"errors"
+	"strconv"
 
 	"github.com/cloudwego/hertz/pkg/app"
 
@@ -28,6 +29,32 @@ import (
 	"github.com/example/alert-platform/internal/application/policymgmt"
 	"github.com/example/alert-platform/internal/application/query"
 )
+
+// queryStr reads a GET query parameter, falling back to the IDL-bound field.
+//
+// hz's generated request structs carry protobuf/json tags but no hertz query
+// tags, so BindAndValidate never fills the (api.query) fields: req.GetStatus()
+// and friends stayed empty and every GET filter was silently ignored (measured
+// on k3s43: /incidents/v1?status=open returned all 46 rows, and
+// /alerts/v1?severity=… returned the full set). Reading c.Query explicitly is
+// this repo's stated convention for GET parameters (platform_api, audit_api).
+func queryStr(c *app.RequestContext, key, bound string) string {
+	if bound != "" {
+		return bound
+	}
+	return string(c.Query(key))
+}
+
+// queryInt is queryStr for numeric parameters (0 = unset).
+func queryInt(c *app.RequestContext, key string, bound int32) int32 {
+	if bound != 0 {
+		return bound
+	}
+	if n, err := strconv.Atoi(string(c.Query(key))); err == nil {
+		return int32(n)
+	}
+	return 0
+}
 
 // bindReq binds and validates an IDL request; on failure the request is
 // failed with 400 and ok=false (caller returns).

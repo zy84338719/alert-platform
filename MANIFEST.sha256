@@ -153,7 +153,7 @@ e3cb4630d7221a91d0feef8038c19404ba774523d58d513d0626d7be4dff22ad  ./internal/ada
 a1493a55dad35f81f0e6efa1096d5e8ecaea7961ac2ba8ec91d9206a6d2732a7  ./internal/adapter/inbound/http/v1/heartbeat_auth_test.go
 063270481c64aa0aed292609f89f86ee73b2c2a02437e5c61a9d4911ca8ca7db  ./internal/adapter/inbound/http/v1/history_api_test.go
 8174c698d7a15913fbeed57da664897705698a050dc71788a6d8fb7aa4474105  ./internal/adapter/inbound/http/v1/history_service.go
-b9069546b9d328d472da17e8306e11b25b4ed1eb6abd7ab3f09b5d1629484a31  ./internal/adapter/inbound/http/v1/incident_service.go
+8ac512df9329c4f3de33c4fc2a9697f7824833499f5c827171a399e8fc30f64e  ./internal/adapter/inbound/http/v1/incident_service.go
 cae5f0c6f7505751decd3f5de5e3ce6707c369c25f5eca4f547298e2215e7f51  ./internal/adapter/inbound/http/v1/ingest_auth.go
 3b7605ecaed160f3382866b6f93ce8797ae4c2115e1eff4fe5995cc3c9fcb726  ./internal/adapter/inbound/http/v1/ingest_auth_test.go
 1ed8861b4be23270d78190d6f798ce6ce29cf8ba130c71adffb7ae6f4f3ce812  ./internal/adapter/inbound/http/v1/ingest_ratelimit.go
@@ -171,8 +171,8 @@ e0b9552014dcd4aa3b25a344c2e0d19c518a7bee248ace1b4f5a5197d13f7dcf  ./internal/ada
 08ac43daaf7000257e2e7f5ea21d6df8f04d7f621f31a599fe02d3e70d5329af  ./internal/adapter/inbound/http/v1/policy_rollout_api_test.go
 7673643e239d2712a5b14868b95a3eca1ac37ce82a502b41c91035fda69a4565  ./internal/adapter/inbound/http/v1/policy_service.go
 0372db9d3a3567259840189aebbffda834c29424dd45edcecc753bccb3ec702e  ./internal/adapter/inbound/http/v1/policy_sim_api_test.go
-71a9c6b959e2306efc90ab75d539b5849d8a12c366db9ebb34f16d3956329d67  ./internal/adapter/inbound/http/v1/query_service.go
-b0fb42746de66e856ada5a147ce889805f1cf84a46f8599938586a1302bcd034  ./internal/adapter/inbound/http/v1/respond.go
+c11d71ed54a2c4f414c1ef6ecec78dc35723cbdabe730fd4a83283b9881ac995  ./internal/adapter/inbound/http/v1/query_service.go
+cfe7aecacb9fd5763dc64d76687762d26191a1a82a2cca43cd73704e454ccc13  ./internal/adapter/inbound/http/v1/respond.go
 954a09efc2b5a26496ab07b5ea9c1c74130fb29c11e0e32cf55acdef7115b76f  ./internal/adapter/inbound/http/v1/rules_api.go
 f4e891d7b475fac8d7dcbc21b78b65a007091fdfdc112229469f2566838dea91  ./internal/adapter/inbound/http/v1/silence_service.go
 2b17e8c519b5dd00d47598af715c397bde5486912e01f94192740eb6db3fb559  ./internal/adapter/inbound/http/v1/silence_time_test.go
