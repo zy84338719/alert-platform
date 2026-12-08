@@ -69,11 +69,12 @@ views.home = {
       '</div><div class="card mt"><b>Edge 缓冲水位</b>' +
       (edgeRows || '<span class="muted">无 edge 上报（Edge 接入后每分钟心跳）。</span>') +
       "</div>" +
-      '<div class="card mt"><b>趋势（近 1 小时）</b><span class="muted"> — 平台自身指标，来自指标中心</span></div>' +
+      '<div class="card mt"><b>趋势（近 1 小时）</b><span class="muted"> — 平台自身指标，来自指标中心；本页每 30s 自动刷新</span></div>' +
       '<div id="home-trends" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px"></div>' +
       '<div class="card mt"><b>活跃告警分布（按命名空间）</b><div id="dist-body" class="mt"><span class="muted">统计中…</span></div></div>';
     loadHomeTrends();
     loadHomeDist();
+    startRefresh(() => { loadHomeTrends(); loadHomeDist(); }, 30);
   },
 };
 
@@ -232,35 +233,70 @@ views.edges = {
 
 views.alerts = {
   async render(main) {
-    main.innerHTML = `
-      <form class="inline" id="f">
-        <label>状态 <select name="state"><option value="">活跃(pending/firing/stale)</option>
-          <option>pending</option><option>firing</option><option>stale</option><option>resolved</option></select></label>
-        <label>等级 <select name="severity"><option value=""></option>
-          <option>SEVERITY_CRITICAL</option><option>SEVERITY_ERROR</option><option>SEVERITY_WARNING</option><option>SEVERITY_INFO</option></select></label>
-        <label>来源 <input name="source_id" size="30" placeholder="source uuid"></label>
-        <button class="primary">查询</button>
-      </form>
-      <div id="list"></div>`;
-    const load = async (q) => {
-      const params = new URLSearchParams(Object.entries(q).filter(([, v]) => v));
-      const d = await api("GET", "/alerts/v1?" + params);
-      document.getElementById("list").innerHTML = d.alerts && d.alerts.length ? `
-        <table><tr><th>告警</th><th>状态</th><th>等级</th><th>集群/对象</th><th>最近观察</th><th></th></tr>
-        ${d.alerts.map((a) => `<tr>
-          <td>${esc(a.name)}<div class="muted">${esc(a.episode_key.slice(0, 8))}…</div></td>
-          <td><span class="badge ${a.monitor_state}">${a.monitor_state}</span></td>
-          <td>${esc(a.severity.replace("SEVERITY_", ""))}</td>
-          <td>${esc(a.cluster_id || "")} / ${esc(a.entity_type || "")}:${esc(a.entity_uid || "")}</td>
-          <td>${ts(a.last_observed_at)}</td>
-          <td><a href="#/alerts/${esc(a.instance_id)}">详情</a></td></tr>`).join("")}
-        </table>` : '<p class="muted">无匹配告警。</p>';
+    let sources = [];
+    try {
+      const s = await api("GET", "/sources/v1?include_disabled=true");
+      sources = s.sources || [];
+    } catch (e) { sources = []; }
+    const srcOpts = sources.map((s) =>
+      '<option value="' + esc(s.source_id) + '">' + esc(s.name) + "</option>").join("");
+    main.innerHTML =
+      '<div class="card"><form class="inline" id="f">' +
+      '<label>状态<select name="state"><option value="">活跃</option><option>pending</option>' +
+      '<option>firing</option><option>stale</option><option>resolved</option></select></label>' +
+      '<label>等级<select name="severity"><option value="">全部</option>' +
+      '<option>SEVERITY_CRITICAL</option><option>SEVERITY_ERROR</option>' +
+      '<option>SEVERITY_WARNING</option><option>SEVERITY_INFO</option></select></label>' +
+      '<label>来源<select name="source_id"><option value="">全部</option>' + srcOpts + "</select></label>" +
+      '<label>名称<input name="name" placeholder="包含匹配" style="width:140px"></label>' +
+      '<button class="primary">查询</button>' +
+      '<label style="flex-direction:row;align-items:center;gap:4px">' +
+      '<input type="checkbox" id="autoref"> 自动刷新 10s</label>' +
+      '</form></div><div id="alist"><p class="muted">加载中…</p></div>';
+
+    // Paging keeps a stack of next_page_tokens; index 0 is the first page.
+    const tokens = [""];
+    let page = 0;
+
+    const load = async () => {
+      const form = document.getElementById("f");
+      const q = Object.fromEntries(new FormData(form));
+      q.page_size = "25";
+      q.page_token = tokens[page] || "";
+      const params = new URLSearchParams(Object.entries(q).filter((kv) => kv[1]));
+      const box = document.getElementById("alist");
+      const d = await api("GET", "/alerts/v1?" + params.toString());
+      const list = d.alerts || [];
+      if (d.next_page_token) { tokens[page + 1] = d.next_page_token; }
+      const rows = list.map((a) =>
+        "<tr><td>" + esc(a.name) + '<div class="muted">' + esc(String(a.episode_key || "").slice(0, 8)) + "…</div></td>" +
+        '<td><span class="badge ' + esc(a.monitor_state) + '">' + esc(a.monitor_state) + "</span></td>" +
+        "<td>" + esc(String(a.severity || "").replace("SEVERITY_", "")) + "</td>" +
+        "<td>" + esc(a.cluster_id || "") + " / " + esc(a.entity_type || "") + ":" + esc(a.entity_uid || "") + "</td>" +
+        "<td>" + ts(a.last_observed_at) + "</td>" +
+        '<td><a href="#/alerts/' + esc(a.instance_id) + '">详情</a></td></tr>').join("");
+      box.innerHTML =
+        "<table><tr><th>告警</th><th>状态</th><th>等级</th><th>集群/对象</th><th>最近观察</th><th></th></tr>" +
+        (rows || '<tr><td colspan="6" class="muted">无匹配告警。</td></tr>') + "</table>" +
+        '<div class="pager"><button id="prev"' + (page === 0 ? " disabled" : "") + ">上一页</button>" +
+        '<button id="next"' + (d.next_page_token ? "" : " disabled") + ">下一页</button>" +
+        '<span class="muted">共 ' + esc(String(d.total_estimate || list.length)) + " 条 · 第 " + (page + 1) + " 页</span></div>";
+      document.getElementById("prev").onclick = () => { if (page > 0) { page--; load(); } };
+      document.getElementById("next").onclick = () => { if (tokens[page + 1]) { page++; load(); } };
     };
+
     document.getElementById("f").onsubmit = (e) => {
       e.preventDefault();
-      load(Object.fromEntries(new FormData(e.target)));
+      tokens.length = 1;
+      tokens[0] = "";
+      page = 0;
+      load().catch((err) => { document.getElementById("alist").innerHTML = '<p class="error">' + esc(err.message) + "</p>"; });
     };
-    await load({});
+    document.getElementById("autoref").onchange = (e) => {
+      if (e.target.checked) { startRefresh(load, 10); toast("已开启自动刷新（10s）"); }
+      else { stopRefresh(); toast("已关闭自动刷新"); }
+    };
+    await load();
   },
 };
 
@@ -299,17 +335,72 @@ function incidentStatusName(v) {
 
 views.incidents = {
   async render(main) {
-    const d = await api("GET", "/incidents/v1");
-    main.innerHTML = `
-      <table><tr><th>Incident</th><th>标题</th><th>处置状态</th><th>版本</th><th>操作</th></tr>
-      ${(d.incidents || []).map((i) => `<tr>
-        <td><code>${esc(i.incident_id.slice(0, 8))}…</code></td>
-        <td>${esc(i.correlation_key.slice(0, 24))}…</td>
-        <td><span class="badge ${incidentStatusName(i.status)}">${incidentStatusName(i.status)}</span></td>
-        <td>v${i.version}</td>
-        <td>${incidentStatusName(i.status) === "open" ? `<button onclick="ack('${esc(i.incident_id)}', ${i.version})">ACK</button>` : ""}</td>
-      </tr>`).join("") || '<tr><td colspan="5" class="muted">无 Incident。</td></tr>'}
-      </table><p class="muted">ACK 只改处置状态，监控状态不变（FR-008）。</p>`;
+    const tabs = ["", "open", "acknowledged", "mitigated", "closed"];
+    const labels = { "": "全部", open: "打开", acknowledged: "已确认", mitigated: "已缓解", closed: "已关闭" };
+    let status = "";
+    const tokens = [""];
+    let page = 0;
+
+    main.innerHTML =
+      '<div class="tabs" id="itabs">' + tabs.map((t) =>
+        '<button data-st="' + t + '"' + (t === "" ? ' class="on"' : "") + ">" + labels[t] + "</button>").join("") +
+      '</div><div id="ilist"><p class="muted">加载中…</p></div>';
+
+    const load = async () => {
+      const q = { page_size: "25", page_token: tokens[page] || "" };
+      if (status) { q.status = status; }
+      const d = await api("GET", "/incidents/v1?" + new URLSearchParams(q).toString());
+      const list = d.incidents || [];
+      if (d.next_page_token) { tokens[page + 1] = d.next_page_token; }
+      const rows = list.map((i) => {
+        const st = incidentStatusName(i.status);
+        const canAck = st === "open" || st === "acknowledged" ? st === "open" : false;
+        return "<tr><td><a href=\"#/incidents/" + esc(i.incident_id) + "\"><code>" +
+          esc(String(i.incident_id).slice(0, 8)) + "…</code></a></td>" +
+          "<td>" + esc(String(i.correlation_key || "").slice(0, 28)) + "…</td>" +
+          '<td><span class="badge ' + st + '">' + st + "</span></td>" +
+          "<td>v" + esc(String(i.version)) + "</td>" +
+          '<td class="row-actions">' +
+          (canAck ? '<button data-ack="' + esc(i.incident_id) + '" data-ver="' + esc(String(i.version)) + '">ACK</button> ' : "") +
+          '<a href="#/incidents/' + esc(i.incident_id) + '">详情</a></td></tr>';
+      }).join("");
+      document.getElementById("ilist").innerHTML =
+        "<table><tr><th>Incident</th><th>标题</th><th>处置状态</th><th>版本</th><th>操作</th></tr>" +
+        (rows || '<tr><td colspan="5" class="muted">无 Incident。</td></tr>') + "</table>" +
+        '<div class="pager"><button id="iprev"' + (page === 0 ? " disabled" : "") + ">上一页</button>" +
+        '<button id="inext"' + (d.next_page_token ? "" : " disabled") + ">下一页</button>" +
+        '<span class="muted">第 ' + (page + 1) + " 页</span></div>" +
+        '<p class="muted">ACK 只改处置状态，监控状态不变（FR-008）；全量告警 resolved 满 10 分钟后会被自动关闭。</p>';
+      document.getElementById("iprev").onclick = () => { if (page > 0) { page--; load(); } };
+      document.getElementById("inext").onclick = () => { if (tokens[page + 1]) { page++; load(); } };
+      document.querySelectorAll("button[data-ack]").forEach((b) => {
+        b.onclick = async () => {
+          b.disabled = true;
+          try {
+            await api("POST", "/incidents/v1/" + b.dataset.ack + "/acknowledge", {
+              incident_id: b.dataset.ack,
+              idempotency_key: "ack-" + b.dataset.ack + "-" + Date.now(),
+              expected_version: Number(b.dataset.ver),
+            });
+            toast("已确认（ACK）");
+            await load();
+          } catch (e) {
+            b.disabled = false;
+            toast("ACK 失败：" + e.message, true);
+          }
+        };
+      });
+    };
+
+    document.querySelectorAll("#itabs button").forEach((b) => {
+      b.onclick = () => {
+        status = b.dataset.st;
+        document.querySelectorAll("#itabs button").forEach((x) => x.classList.toggle("on", x === b));
+        tokens.length = 1; tokens[0] = ""; page = 0;
+        load().catch((e) => { document.getElementById("ilist").innerHTML = '<p class="error">' + esc(e.message) + "</p>"; });
+      };
+    });
+    await load();
   },
 };
 
@@ -547,6 +638,7 @@ views.metrics = {
           </select></label>
           <label>步长(秒)<input id="mstep" type="number" value="60" min="15" max="3600" style="width:80px"></label>
           <button class="primary">查询</button>
+          <label style="flex-direction:row;align-items:center;gap:4px"><input type="checkbox" id="autoref"> 自动刷新 15s</label>
         </form>
         <p class="muted">白名单指标由服务端选定 PromQL；客户端无法注入任意查询。</p>
       </div>
@@ -567,6 +659,10 @@ views.metrics = {
       }
     };
     document.getElementById("mq").onsubmit = (e) => { e.preventDefault(); run(); };
+    document.getElementById("autoref").onchange = (e) => {
+      if (e.target.checked) { startRefresh(run, 15); toast("已开启自动刷新（15s）"); }
+      else { stopRefresh(); toast("已关闭自动刷新"); }
+    };
     run();
   },
 };
@@ -605,6 +701,12 @@ function drawMetricChart(box, res) {
   const yBottom = esc(String(minY.toFixed(3)));
   const tFrom = new Date(minX * 1000).toLocaleTimeString();
   const tTo = new Date(maxX * 1000).toLocaleTimeString();
+  const vals = (series[0].points || []).map((p) => p.value).filter((v) => Number.isFinite(v));
+  const stat = vals.length
+    ? '<div class="muted">当前 <b>' + vals[vals.length - 1].toFixed(3) + "</b> · 峰值 <b>" +
+      Math.max.apply(null, vals).toFixed(3) + "</b> · 均值 <b>" +
+      (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(3) + "</b> · 样本 " + vals.length + " 点</div>"
+    : "";
   box.innerHTML = `<div class="card"><b>${esc(res.metric)}</b> <span class="muted">${esc(res.unit || "")}</span>
     <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto">
       <line x1="${P}" y1="${H - P}" x2="${W - P}" y2="${H - P}" stroke="#444" stroke-width="1"/>
@@ -614,6 +716,7 @@ function drawMetricChart(box, res) {
       ${paths}
     </svg>
     <div class="muted">${esc(tFrom)} → ${esc(tTo)} · step ${esc(String(res.step_seconds))}s</div>
+    ${stat}
     <div class="mt">${legend}</div></div>`;
 }
 
@@ -804,8 +907,47 @@ window.qualityRollup = async function () {
   } catch (e) { alert("重算失败：" + e.message); }
 };
 
+// ---------------------------------------------------- usability helpers
+let refreshTimer = null;
+let toastTimer = null;
+
+// One auto-refresh timer per view: leaving the view (route) must clear it, or
+// a background page keeps polling the API forever.
+function stopRefresh() {
+  if (refreshTimer) { clearInterval(refreshTimer); refreshTimer = null; }
+  const cb = document.getElementById("autoref");
+  if (cb) cb.checked = false;
+}
+function startRefresh(fn, seconds) {
+  stopRefresh();
+  refreshTimer = setInterval(() => { if (!document.hidden) { fn(); } }, seconds * 1000);
+  const cb = document.getElementById("autoref");
+  if (cb) cb.checked = true;
+}
+function isAutoOn() {
+  const cb = document.getElementById("autoref");
+  return !!(cb && cb.checked);
+}
+
+// Transient status line for actions (ACK / 启停 / 创建), so a failed write is not
+// silently swallowed and a successful one does not need a full page reload.
+function toast(msg, isErr) {
+  let el = document.getElementById("toast");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "toast";
+    document.body.appendChild(el);
+  }
+  el.textContent = msg;
+  el.className = "toast" + (isErr ? " err" : "");
+  el.style.opacity = "1";
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.style.opacity = "0"; }, 2800);
+}
+
 // ---------------------------------------------------------------- router
 function route() {
+  stopRefresh();
   const hash = location.hash || "#/";
   const parts = hash.slice(2).split("/");
   let viewName = parts[0] || "home";
