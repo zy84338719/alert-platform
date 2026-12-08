@@ -68,9 +68,9 @@ c705df33ac6cf9b1c0998671c4db72923a571534112012e78f319470d4d3ffb9  ./deploy/helm/
 d48579ab06bb35d596c2c6431e2b045c440d62feb25cbb7c8d1a5cfebd9a6932  ./deploy/helm/environments/values-prod-tencent.yaml
 6d939e152bb94671f79eea1a475a17ecd9da1f47962eb967c6eff63f3461d8fc  ./deploy/k3s43/00-namespace.yaml
 b2b47f4dc876eca35797471d1dcb6001594973d2e96268fe872cde36c4629dd4  ./deploy/k3s43/10-config.yaml
-c1d5849a282b2044eefb49ff2cad6abc2fdc050c4130f5f5861146a7b37efdd5  ./deploy/k3s43/20-migrate-job.yaml
-7c4ee4e31a1a54672fb4481018ae649d3fddd4d5b10498afa4a68ebfc8cac095  ./deploy/k3s43/30-api.yaml
-92be2216c266a44fc0804dbe1ff72868ee819fc873b5cd96f58dfa3bb05465b6  ./deploy/k3s43/40-worker.yaml
+554ba548cb437f9b6d4371a8a5d37b5e236d458e7be282e15c84904bc686e52f  ./deploy/k3s43/20-migrate-job.yaml
+e6eb2fbbe77305ceface92d456f845b6498817c80db2d9907e06f20158ab003d  ./deploy/k3s43/30-api.yaml
+a63b9f2c51a319a37e95eae99b368747ccf1999a5efc67cf4606d55950ceb4a8  ./deploy/k3s43/40-worker.yaml
 794e4af4f3b2aad5b3d49c493fea26291eaa29b1a611f4c3c150cf7e72a0901c  ./deploy/k3s43/50-servicemonitor.yaml
 bf66f9515b48f6ded520ddfe7050810a0cb4cfba5c22dcbdac2b360b5201931e  ./deploy/k3s43/55-prometheus-rbac.yaml
 940371b31c51c126fb02a7b92fced8aad95f41a89db88f05499914968fa1e1cd  ./deploy/k3s43/README.md
