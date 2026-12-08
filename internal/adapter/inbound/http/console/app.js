@@ -913,7 +913,7 @@ views.audit = {
         "<tr><td>" + esc(e.created_at) + "</td><td>" + esc(e.actor_id) + "</td>" +
         "<td><code>" + esc(e.operation) + "</code></td>" +
         "<td>" + esc(e.object_type) + ":<code>" + esc(String(e.object_id || "").slice(0, 8)) + "…</code></td>" +
-        '<td><code style="white-space:pre-wrap">' + esc(JSON.stringify(e.details || {})) + "</code></td></tr>").join("");
+        '<td><code class="cell-json">' + esc(JSON.stringify(e.details || {})) + "</code></td></tr>").join("");
       document.getElementById("alist").innerHTML =
         "<table><tr><th>时间</th><th>操作者</th><th>操作</th><th>对象</th><th>详情</th></tr>" +
         (rows || '<tr><td colspan="5" class="muted">无匹配审计记录。</td></tr>') + "</table>" +

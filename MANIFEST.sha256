@@ -138,11 +138,11 @@ b70b0e207dc7a20f3d98eb8cc4d6d157342178a308976cfbae64e5fb1a850a50  ./gen/go/alert
 3a09a9f7c751ae98117551e8bf90ea9c4985e8ff744cab2b3a31596758b9404e  ./go.mod
 eb567549f9b0818dc888eaecfd8664add1709b89795e5bb0f33f4bd91360ac8c  ./go.sum
 636d28eb18ca9c4451f44a09f9b5e3a03bf8f8209845a19d985796a40acbac3c  ./internal/adapter/doc.go
-d74e7c6a56cc08e26ae12cdce2f919855c8174d1654d8d5a592785c733ad006e  ./internal/adapter/inbound/http/console/app.js
+0b8a17760b3720ff4243ab4e3d0f8799fadb508bd86e8251615cb962964e6769  ./internal/adapter/inbound/http/console/app.js
 d6523095bf962b11eea872e4953d298bfc9d3b65826c88701f4081f216641ea4  ./internal/adapter/inbound/http/console/console.go
 0a6fc088a208f4592c7d39459fa47242d618db3ef5fc31d4e63cff1b36c110e5  ./internal/adapter/inbound/http/console/console_test.go
 0dd6b073f7520b6ae91ef9a18ecf8e9298776a415fb76287c1cc9033ac0ac3a3  ./internal/adapter/inbound/http/console/index.html
-5a97827359b8512d11d7ecc42ccd8104cdeea010a8b5e76ab0b0d564cbd44e7b  ./internal/adapter/inbound/http/console/style.css
+ec0073346df0f4f067fc1f33ed7e1b327065d0ab3c8e88dc7682a6c02278452b  ./internal/adapter/inbound/http/console/style.css
 f18484752605babd2644ee05c2bb319d8d3a51c773a32996f88cfe848c41e6d1  ./internal/adapter/inbound/http/edgegw/gateway.go
 54cd773e34b0bafaffd6e0ad9a90a36e7eec0dfb650834e2d8d8a41213768dec  ./internal/adapter/inbound/http/edgegw/gateway_test.go
 57c91b402eec94139a32306f8d97a3d87f4fc050caef4eb87d7dbf513e0247e9  ./internal/adapter/inbound/http/httputil/bearer.go
