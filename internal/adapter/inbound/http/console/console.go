@@ -24,6 +24,13 @@ func Register(h *server.Hertz) {
 	if err != nil {
 		panic("console embed: " + err.Error())
 	}
+	// Operators open the node origin (NodePort / ingress root), not "/console":
+	// a bare "/" answering 404 reads as "the platform is down" (seen on the 43
+	// cluster). Redirect the root to the console shell so the address people
+	// actually type works.
+	h.GET("/", func(ctx context.Context, c *app.RequestContext) {
+		c.Redirect(http.StatusFound, []byte("/console"))
+	})
 	h.GET("/console", func(ctx context.Context, c *app.RequestContext) {
 		serve(sub, c, "index.html")
 	})

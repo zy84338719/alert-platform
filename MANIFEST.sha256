@@ -130,7 +130,8 @@ b70b0e207dc7a20f3d98eb8cc4d6d157342178a308976cfbae64e5fb1a850a50  ./gen/go/alert
 eb567549f9b0818dc888eaecfd8664add1709b89795e5bb0f33f4bd91360ac8c  ./go.sum
 636d28eb18ca9c4451f44a09f9b5e3a03bf8f8209845a19d985796a40acbac3c  ./internal/adapter/doc.go
 a308318f8289b4a7886be05b9aaa2c20e7ab83d225599896c850dec0efdd20b2  ./internal/adapter/inbound/http/console/app.js
-aeebe736ede08ee73c68da170e92b9fad24854dc391851d7560418fb21d43e30  ./internal/adapter/inbound/http/console/console.go
+d6523095bf962b11eea872e4953d298bfc9d3b65826c88701f4081f216641ea4  ./internal/adapter/inbound/http/console/console.go
+0a6fc088a208f4592c7d39459fa47242d618db3ef5fc31d4e63cff1b36c110e5  ./internal/adapter/inbound/http/console/console_test.go
 4529e8a8a46a59e0d178031d9671f79b920ec93bd0073a26b3f62f1a87efe66f  ./internal/adapter/inbound/http/console/index.html
 b943f630d3e5bcf7186f0e2f56815d6937ebddac1a08910bc67dc50b1c81f70a  ./internal/adapter/inbound/http/console/style.css
 f18484752605babd2644ee05c2bb319d8d3a51c773a32996f88cfe848c41e6d1  ./internal/adapter/inbound/http/edgegw/gateway.go
