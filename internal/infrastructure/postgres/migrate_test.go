@@ -93,16 +93,16 @@ func TestMigrateUpTwiceNoError(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first Up on clean database: %v", err)
 	}
-	if v1 != 21 {
-		t.Fatalf("version after first Up = %d, want 21 (0001..0021: P12-002 network relations)", v1)
+	if v1 != 22 {
+		t.Fatalf("version after first Up = %d, want 22 (0001..0022: P11 correlation lookup index)", v1)
 	}
 
 	v2, err := Up(dsn, dir)
 	if err != nil {
 		t.Fatalf("second Up must not error (idempotent no-op): %v", err)
 	}
-	if v2 != 21 {
-		t.Fatalf("version after second Up = %d, want 21", v2)
+	if v2 != 22 {
+		t.Fatalf("version after second Up = %d, want 22", v2)
 	}
 
 	// SQL-level idempotency: execute the whole file again, bypassing the
@@ -141,6 +141,7 @@ func TestMigrateUpTwiceNoError(t *testing.T) {
 		"0019_quality_daily.up.sql",
 		"0020_policy_rollouts.up.sql",
 		"0021_network_relations.up.sql",
+		"0022_correlation_lookup_indexes.up.sql",
 	} {
 		b, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil {
@@ -203,6 +204,18 @@ func TestMigrateUpTwiceNoError(t *testing.T) {
 	sort.Strings(extra)
 	if len(missing) > 0 || len(extra) > 0 {
 		t.Fatalf("table inventory drifted from docs/05 §1: missing=%v extra=%v", missing, extra)
+	}
+
+	// P11 capacity: correlation lookups BY INSTANCE must stay indexed (0022).
+	// Without it CorrelationNodes seq-scans incident_alerts once per firing
+	// alert — measured 37.2s at 34k rows vs the 5s pg_statement_timeout, so the
+	// 30s correlation pass failed with SQLSTATE 57014 under load.
+	var idx string
+	if err := pool.QueryRow(ctx,
+		`SELECT indexname FROM pg_indexes
+		 WHERE schemaname='public' AND tablename='incident_alerts'
+		   AND indexname='idx_incident_alerts_instance'`).Scan(&idx); err != nil {
+		t.Fatalf("incident_alerts lookup index missing (migration 0022): %v", err)
 	}
 }
 
