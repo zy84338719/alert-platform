@@ -27,13 +27,15 @@
 ```bash
 # 1) 本机交叉编译 + 建镜像（不拉 golang 基础镜像，避免 docker.io 不可达）
 cd <repo>
+V=$(git rev-parse --short HEAD)   # /version 会逐字等于这个提交号
 CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath \
-  -ldflags "-s -w -X main.version=0.7.0-dev" -o .dev/dist/bin/alert-api ./cmd/alert-api   # worker/edge/migrate 同法
+  -ldflags "-s -w -X main.version=$V" -o .dev/dist/bin/alert-api ./cmd/alert-api   # worker/edge/migrate 同法
 cp -R etc migrations .dev/dist/
-docker build --platform linux/arm64 -t alert-platform:0.7.0-dev .dev/dist
+# 镜像 tag 固定用 release：清单里不写提交号，避免"改清单 → main 前移 → /version 又对不上"的死循环
+docker build --platform linux/arm64 -t alert-platform:release .dev/dist
 
-# 2) 灌镜像到三个节点
-bash deploy/k3s43/import-image.sh
+# 2) 灌镜像到三个节点（tag 固定 + pullPolicy: Never，所以每次换镜像后必须重导 + rollout restart）
+IMG=alert-platform:release bash deploy/k3s43/import-image.sh
 
 # 3) PG 凭据（out-of-band，不落仓库）：在共享 PG 里建库/角色后写 Secret
 kubectl -n alert-platform create secret generic alert-pg \
@@ -59,8 +61,8 @@ kubectl apply -f deploy/k3s43/30-api.yaml -f deploy/k3s43/40-worker.yaml
 
 ## 已核对的状态（2026-12-08）
 
-- 镜像 `alert-platform:0.7.0-dev`（`sha256:3a43be51…`），三节点 containerd digest 与本机一致。
-- 迁移 Job 输出 `schema version 22`（含 0022 correlation 索引），`/readyz` 200，`/version` = `0.7.0-dev`。
+- 镜像 tag 统一为 `alert-platform:release`（内容由构建时的提交决定，`/version` 即该提交号），三节点 containerd digest 与本机一致。
+- 迁移 Job 输出 `schema version 23`（含 0022 correlation 索引、0023 alert_rules），`/readyz` 200，`/version` 逐字等于构建所用提交号。
 - 冒烟：注册来源 → `POST /ingest/v1/events:batch` 202 → `event_receipts=3`、`alert_instances=3`（firing）。
 - `alert_platform_consumer_lag{group="alert-worker-k3s43",topic="alert.events"} = 0`。
 - 重启/重导顺序：`import-image.sh` → `kubectl rollout restart`（tag 固定 + pullPolicy Never，**不重启不会换镜像**）。
@@ -75,7 +77,7 @@ kubectl apply -f deploy/k3s43/30-api.yaml -f deploy/k3s43/40-worker.yaml
 - **Kafka 为共享集群**：topic `alert.events/alert.dlq.v1/alert.lifecycle.v1` 各 6 分区、RF=1。
   扩分区会改变 key→partition 映射，低峰操作（见 `docs/12` 容量 runbook）。
 - 节点重启/k3s 重装后需重跑 `import-image.sh`（镜像只在 containerd content store）。
-- 控制台静态页在 `/console`（根路径 `/` 是 404，符合上游实现）。
+- 控制台静态页在 `/console`；根路径 `/` 返回 302 跳转到 `/console`。
 
 
 ## 监控告警聚合接入（各平台指标 → 统一告警）
@@ -466,3 +468,41 @@ IDL 里字段声明为 `(api.query)`，但 hz 生成的结构体只有 protobuf/
 实测（f02860f-deep3）：`state=all&fingerprint=<fp>` → 3 个 episode（firing+resolved）；
 名称搜 `odeSystem` 命中 2 条（子串匹配生效）；通知页 51 行、重发守卫 404；审计 17/17 → `rule` 8 条、
 `channel` 1 条、`ops-admin` 10 条（并修掉了把拼接字符串长度当条数的计数 bug）。
+
+### 13) 镜像 tag 策略：清单用稳定 tag，`/version` 用提交号（2026-12-08 定稿）
+
+**问题**：早期清单里把镜像写成提交号（`alert-platform:9ef87aa`），于是出现死循环——
+想让线上 `/version` 等于 main 的提交，就得把清单 tag 改成该提交；而改清单本身又产生新提交，
+main 立刻前移一格，永远追不上。实际结果是「线上跑 `3293bec`、仓库清单写 `9ef87aa`」的一格漂移，
+而且**仓库套件无法原样复现线上**。
+
+**定稿**：
+
+| 位置 | 取值 | 理由 |
+|---|---|---|
+| 清单 `image:`（20/30/40） | `alert-platform:release`（稳定，永不随提交变） | 部署套件可入库、可复现、不产生漂移 |
+| 镜像内容 | 由构建时的提交决定（`docker build` 当天的工作区） | 谁构建谁负责，tag 不承担版本语义 |
+| `/version` | `-X main.version=$(git rev-parse --short HEAD)` 烘焙进二进制 | 版本可追溯到**具体提交**，与镜像 tag 解耦 |
+
+**发布一次的顺序**（`V` = 要发布的 main 提交）：
+
+```bash
+V=$(git rev-parse --short HEAD)
+# 1) 交叉编译 + 打 release tag（tag 固定，版本来自 -X）
+# 2) IMG=alert-platform:release bash deploy/k3s43/import-image.sh
+# 3) 迁移（Job 模板不可变，先删再建）
+kubectl -n alert-platform delete job alert-platform-migrate --ignore-not-found --wait=true
+kubectl apply -f deploy/k3s43/20-migrate-job.yaml
+kubectl -n alert-platform wait --for=condition=complete job/alert-platform-migrate --timeout=240s
+# 4) 应用清单 + 重启（tag 不变，不重启不会换镜像）
+kubectl apply -f deploy/k3s43/
+kubectl -n alert-platform rollout restart deploy/alert-platform-api deploy/alert-platform-worker deploy/alert-platform-worker-processor
+kubectl -n alert-platform rollout status deploy/alert-platform-api --timeout=240s
+# 5) 验收：/version 必须逐字等于 $V
+curl -sS http://10.60.226.43:30707/version
+```
+
+⚠ 由此产生的唯一语义变化：`/version` 对齐的是**构建所用提交**，而 main 之后可能再往前
+（比如只改文档/清单的提交）。判断"线上是不是最新代码"要看 `git log --oneline $V..main`
+是否只含非代码变更，不能只比 SHA。
+

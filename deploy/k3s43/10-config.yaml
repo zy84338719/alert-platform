@@ -17,8 +17,16 @@ data:
   ALERT_API_ORIGIN: "http://10.60.226.43:30707"
   ALERT_API_ADDR: ":8080"
   ALERT_WORKER_ADDR: ":8081"
-  ALERT_STALE_AFTER: "5m"
+  # 源静默判定窗口。必须显著大于 Alertmanager 平台路由的 repeat_interval（现为 15m）：
+  # 写成 5m 时，AM 按变化推送 + 4h 排期，会导致每次推完 5 分钟全部告警集体转 stale
+  # （实测 125 条全 stale，控制台看起来像没数据）。6h 是线上实测值。
+  ALERT_STALE_AFTER: "6h"
   # 维护型循环（retention/telemetry/archive）默认时长；本环境未接 ClickHouse，
   # 归档/对账循环不会启动（cfg.ClickhouseURL 为空）。
   ALERT_RETENTION_INTERVAL: "1h"
   ALERT_RECONCILE_INTERVAL: "30s"
+  # 指标中心 / 规则引擎读这个地址查 PromQL；为空时 /metrics/v1/catalog 返回 503（fail-closed）。
+  ALERT_PROMETHEUS_URL: "http://prometheus-k8s.monitoring.svc.cluster.local:9090"
+  # 允许 webhook 渠道指向集群内网地址（api 侧建渠道的 SSRF 校验 + worker 侧发送拨号守卫都要放行）。
+  # 仅内网/验证环境打开，生产必须关掉。
+  ALERT_ALLOW_PRIVATE_CHANNELS: "true"

@@ -20,7 +20,7 @@ spec:
       restartPolicy: Never
       containers:
         - name: migrate
-          image: alert-platform:9ef87aa
+          image: alert-platform:release
           imagePullPolicy: Never
           command: ["/usr/local/bin/alert-migrate"]
           envFrom:

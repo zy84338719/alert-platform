@@ -22,7 +22,7 @@ spec:
     spec:
       containers:
         - name: api
-          image: alert-platform:9ef87aa
+          image: alert-platform:release
           imagePullPolicy: Never   # 离线镜像：只从节点 content store 取，绝不回源
           command: ["/usr/local/bin/alert-api"]
           envFrom:
