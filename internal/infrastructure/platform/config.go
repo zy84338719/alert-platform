@@ -123,6 +123,12 @@ type Config struct {
 	// LifecycleInterval controls the reconciliation cadence (default daily).
 	LifecycleInterval string `yaml:"lifecycle_interval" env:"ALERT_LIFECYCLE_INTERVAL" default:"24h"`
 
+	// IncidentAutocloseAfter closes an incident once EVERY linked alert has been
+	// resolved for at least this long (P13 治理). Escalation only stops paging;
+	// nothing else ended an incident's lifecycle, so fully-resolved incidents
+	// stayed open forever. 0 or negative disables the sweep.
+	IncidentAutocloseAfter string `yaml:"incident_autoclose_after" env:"ALERT_INCIDENT_AUTOCLOSE_AFTER" default:"10m"`
+
 	// RetentionReceipts is the event-receipt retention window (RETN-001);
 	// must exceed the idempotency horizon. CleanupInterval is its tick.
 	RetentionReceipts string `yaml:"retention_receipts" env:"ALERT_RETENTION_RECEIPTS" default:"168h"`

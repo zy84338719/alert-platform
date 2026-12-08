@@ -28,6 +28,7 @@ import (
 	"github.com/example/alert-platform/internal/application/archive"
 	"github.com/example/alert-platform/internal/application/escalation"
 	"github.com/example/alert-platform/internal/application/health"
+	"github.com/example/alert-platform/internal/application/incident"
 	"github.com/example/alert-platform/internal/application/ingest"
 	"github.com/example/alert-platform/internal/application/lifecycle"
 	"github.com/example/alert-platform/internal/application/metricsquery"
@@ -138,6 +139,15 @@ func main() {
 			telemetrySvc.SetLeaser(store)
 			telemetrySvc.SetOwner(uuid.NewString())
 			group.Go(worker.Task{Name: "telemetry", Critical: false, Run: telemetrySvc.Run})
+
+			// P13 治理: close incidents whose every linked alert resolved. The
+			// escalation guard only stops the paging; without this the incident
+			// itself stays open forever.
+			if d := platform.ParseDurationOr(cfg.IncidentAutocloseAfter, incident.DefaultAutocloseGrace); d > 0 {
+				auto := incident.NewAutoclose(postgres.NewIncidentStore(pool), d, uuid.NewString(),
+					postgres.NewNamedLeaser(store, "incident.autoclose"))
+				group.Go(worker.Task{Name: "incident-autoclose", Critical: false, Run: auto.Run})
+			}
 
 			// P12-008: hourly daily-quality rollup (idempotent upserts).
 			group.Go(worker.Task{Name: "quality-rollup", Critical: false,
