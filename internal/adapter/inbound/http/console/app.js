@@ -156,6 +156,15 @@ function fmtBytes(n) {
   return n + " B";
 }
 
+// SourceType is a protobuf enum, so the registry list carries a NUMBER
+// (docs/07: snake_case 字段名与数字枚举不变) — never the enum name the table
+// wants to show. Map it, and keep the string branch for a protojson caller.
+const SOURCE_TYPE_NAMES = ["unspecified", "deepflow", "alertmanager", "huatuo", "custom"];
+function sourceTypeName(v) {
+  if (typeof v === "number") return SOURCE_TYPE_NAMES[v] || String(v);
+  return String(v ?? "").toLowerCase().replace("source_type_", "");
+}
+
 views.system = {
   async render(main) {
     // SYS-001: read-only consolidated view. No management operations here —
@@ -166,7 +175,7 @@ views.system = {
     ]);
     const rows = (sources.sources || []).map((x) => {
       return "<tr><td>" + esc(x.name) + "</td><td>" + esc(x.source_id.slice(0, 8)) + "…</td><td>" +
-        esc(x.source_type.toLowerCase().replace("source_type_", "")) + "</td><td>" +
+        esc(sourceTypeName(x.source_type)) + "</td><td>" +
         (x.enabled ? "启用" : "停用") + "</td><td>" + esc(x.health_status) + "</td></tr>";
     }).join("");
     main.innerHTML =
@@ -251,7 +260,7 @@ views.edges = {
         : '<span class="badge firing">' + esc(x.health_status) + "</span>";
       const seen = x.last_seen_at ? new Date(x.last_seen_at.seconds * 1000).toLocaleString() : "—";
       return "<tr><td>" + esc(x.name) + "</td><td>" +
-        esc(x.source_type.toLowerCase().replace("source_type_", "")) + "</td><td>" + health +
+        esc(sourceTypeName(x.source_type)) + "</td><td>" + health +
         "</td><td>" + seen + "</td><td>" + (e ? fmtBytes(e.wal_bytes) : "—") +
         "</td><td>" + (e ? e.wal_pending : "—") + "</td></tr>";
     }).join("");
