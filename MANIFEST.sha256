@@ -129,7 +129,7 @@ b70b0e207dc7a20f3d98eb8cc4d6d157342178a308976cfbae64e5fb1a850a50  ./gen/go/alert
 3a09a9f7c751ae98117551e8bf90ea9c4985e8ff744cab2b3a31596758b9404e  ./go.mod
 eb567549f9b0818dc888eaecfd8664add1709b89795e5bb0f33f4bd91360ac8c  ./go.sum
 636d28eb18ca9c4451f44a09f9b5e3a03bf8f8209845a19d985796a40acbac3c  ./internal/adapter/doc.go
-a965c515be5299ea7589771bbf84ce59ae287822b5851eddbed3c2ca7a39911d  ./internal/adapter/inbound/http/console/app.js
+37259b01bf2de0b28c63a8dd9a7a094d1621508b0bbf25bba5fd8f0feaa801ce  ./internal/adapter/inbound/http/console/app.js
 d6523095bf962b11eea872e4953d298bfc9d3b65826c88701f4081f216641ea4  ./internal/adapter/inbound/http/console/console.go
 0a6fc088a208f4592c7d39459fa47242d618db3ef5fc31d4e63cff1b36c110e5  ./internal/adapter/inbound/http/console/console_test.go
 5436ccab671eb03c443b6845e43808f19a98237b8d66a334ef63c817f195d20e  ./internal/adapter/inbound/http/console/index.html
@@ -171,7 +171,7 @@ e0b9552014dcd4aa3b25a344c2e0d19c518a7bee248ace1b4f5a5197d13f7dcf  ./internal/ada
 08ac43daaf7000257e2e7f5ea21d6df8f04d7f621f31a599fe02d3e70d5329af  ./internal/adapter/inbound/http/v1/policy_rollout_api_test.go
 7673643e239d2712a5b14868b95a3eca1ac37ce82a502b41c91035fda69a4565  ./internal/adapter/inbound/http/v1/policy_service.go
 0372db9d3a3567259840189aebbffda834c29424dd45edcecc753bccb3ec702e  ./internal/adapter/inbound/http/v1/policy_sim_api_test.go
-c11d71ed54a2c4f414c1ef6ecec78dc35723cbdabe730fd4a83283b9881ac995  ./internal/adapter/inbound/http/v1/query_service.go
+2bd31b606daca1bb7bbd289db7a6426cd60448772c1c40fa6afbfcd76b899d85  ./internal/adapter/inbound/http/v1/query_service.go
 cfe7aecacb9fd5763dc64d76687762d26191a1a82a2cca43cd73704e454ccc13  ./internal/adapter/inbound/http/v1/respond.go
 954a09efc2b5a26496ab07b5ea9c1c74130fb29c11e0e32cf55acdef7115b76f  ./internal/adapter/inbound/http/v1/rules_api.go
 f4e891d7b475fac8d7dcbc21b78b65a007091fdfdc112229469f2566838dea91  ./internal/adapter/inbound/http/v1/silence_service.go
@@ -239,7 +239,7 @@ c677d938f71f0959132b4c0e27e23a075f97bc4a0bf344400165899960e39e30  ./internal/app
 3d8495080cf23752c70ee6063b6064e18b3d6971689f4618c11d17e03e86306a  ./internal/application/quality/daily_test.go
 7326a14a12d677202e32ec83f43bb54a90b283571b9da168b1834767f5ffd975  ./internal/application/quality/noise.go
 50a6e8f518e8122bc7f1a81ad7d0d8eaaccf2c354cbc6472ec15955a6d0e813f  ./internal/application/quality/noise_test.go
-ab1b7f68977846c7ab7c49eb6cd4099f9eedf0ee14d68eb2a9f02c3dace23f9b  ./internal/application/query/service.go
+d964c9729179ad67fd866c8ef32ae08ab4d0ae80f8f1fdc1c388a655864a643c  ./internal/application/query/service.go
 b2f4da1ec4865110de83fe0074ea5a0194e8c33380a13f6e74f63f116b2db8eb  ./internal/application/relay/service.go
 69cf2fc04cac63ac75e60e48ef311cc7d9fc2bbb0b8657b30dcd44150e1e7db6  ./internal/application/relay/service_test.go
 e49063c3886323873d22cc0a964588a13aba54c66718a6cbb5a70385c1728eee  ./internal/application/retention/lease_test.go
@@ -330,7 +330,7 @@ d645b75a796c91af0fe5371d92e1e2a1b7ddfa6fdefcb517fc4d91da3ee98156  ./internal/inf
 f48dfd10914f5749d7704c974b014f0437faf711b9f33f66d9f1b72f120d84cb  ./internal/infrastructure/postgres/quality_daily_test.go
 6673013813da130e3b434f5b0c0e3d0e74e47ac4bcef4405ebc3b1fbf60703fd  ./internal/infrastructure/postgres/quality_store.go
 b118fa1a8b780cdae8a815b187a7257dd0570efde34d65ffd4279b7063169057  ./internal/infrastructure/postgres/quality_test.go
-1a7f4660b2f0cfa23cbebe8c51f1add838da10b25338cc751857ecc03f165587  ./internal/infrastructure/postgres/query_store.go
+f431a4aed5d5deb0dc085ce357076cc15a9d41c3c5412566f62917a78ac0f909  ./internal/infrastructure/postgres/query_store.go
 13a934fdd1237b1fad1cde2c7c22f6ebbebd341e0cf6dc46e9dbdda7140d035b  ./internal/infrastructure/postgres/rule_store.go
 1e2273d29244306b160aa6991f5b8d8cb2256bcb33853ed78b98657a841da00e  ./internal/infrastructure/postgres/source_store.go
 3167ac5f431fa80272fd80aa773f4fce80044a58bdd15e4bf326aaec4234ca3d  ./internal/infrastructure/postgres/source_store_test.go

@@ -65,14 +65,15 @@ func ListAlerts(ctx context.Context, c *app.RequestContext) {
 	// The IDL declares these as (api.query) but hz emits no hertz query tags,
 	// so they must be read explicitly — otherwise every filter is ignored.
 	page, err := QuerySvc.List(ctx, query.AlertFilter{
-		TenantID:  id.TenantID,
-		State:     queryStr(c, "state", req.GetMonitorState()),
-		Severity:  queryStr(c, "severity", req.GetSeverity()),
-		SourceID:  queryStr(c, "source_id", req.GetSourceId()),
-		ClusterID: queryStr(c, "cluster_id", req.GetClusterId()),
-		Name:      queryStr(c, "name", req.GetName()),
-		PageSize:  int(queryInt(c, "page_size", req.GetPageSize())),
-		PageToken: queryStr(c, "page_token", req.GetPageToken()),
+		TenantID:    id.TenantID,
+		State:       queryStr(c, "state", req.GetMonitorState()),
+		Severity:    queryStr(c, "severity", req.GetSeverity()),
+		SourceID:    queryStr(c, "source_id", req.GetSourceId()),
+		ClusterID:   queryStr(c, "cluster_id", req.GetClusterId()),
+		Name:        queryStr(c, "name", req.GetName()),
+		Fingerprint: queryStr(c, "fingerprint", ""),
+		PageSize:    int(queryInt(c, "page_size", req.GetPageSize())),
+		PageToken:   queryStr(c, "page_token", req.GetPageToken()),
 	})
 	if err != nil {
 		failBadRequest(ctx, c, err)

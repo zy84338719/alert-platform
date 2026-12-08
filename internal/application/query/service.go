@@ -19,13 +19,17 @@ var (
 // AlertFilter is the list request (tenant is always the authenticated one).
 type AlertFilter struct {
 	TenantID  string
-	State     string // pending|firing|stale|resolved; empty = active-only
+	State     string // pending|firing|stale|resolved; empty = active-only; "all" = no state filter
 	Severity  string
 	SourceID  string
 	ClusterID string
 	Name      string
-	PageSize  int
-	PageToken string // opaque offset token from a previous response
+	// Fingerprint selects one logical alert across episodes (the same rule +
+	// resource seen repeatedly). With State="all" this is the "历史 episodes"
+	// view of an alert detail page.
+	Fingerprint string
+	PageSize    int
+	PageToken   string // opaque offset token from a previous response
 }
 
 // Alert is the read model of one alert instance row.
@@ -61,7 +65,7 @@ type Transition struct {
 
 // Page is a list result plus the continuation token.
 type Page[T any] struct {
-	Items        []T
+	Items         []T
 	NextPageToken string
 	TotalEstimate int64
 }
@@ -77,18 +81,18 @@ type EventFilter struct {
 
 // Event is one event-history row (occurrence + stateful observations).
 type Event struct {
-	EventID    string
+	EventID     string
 	TransportID string
-	Kind       string // occurrence|stateful
-	Signal     string
-	Severity   string
-	AlertName  string
-	ClusterID  string
-	EntityType string
-	EntityUID  string
-	Namespace  string
-	Labels     map[string]string
-	OccurredAt time.Time
+	Kind        string // occurrence|stateful
+	Signal      string
+	Severity    string
+	AlertName   string
+	ClusterID   string
+	EntityType  string
+	EntityUID   string
+	Namespace   string
+	Labels      map[string]string
+	OccurredAt  time.Time
 }
 
 // Store is the read-side persistence port (infrastructure/postgres).
@@ -129,7 +133,9 @@ func (s *Service) List(ctx context.Context, f AlertFilter) (Page[Alert], error) 
 		f.PageSize = 50
 	}
 	switch f.State {
-	case "", "pending", "firing", "stale", "resolved":
+	// "all" disables the state filter: needed by the episode view (same
+	// fingerprint across resolved history) and by any audit-style listing.
+	case "", "all", "pending", "firing", "stale", "resolved":
 	default:
 		return Page[Alert]{}, errors.New("invalid state filter")
 	}

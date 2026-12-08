@@ -92,6 +92,8 @@ func (s *QueryStore) ListAlerts(ctx context.Context, f query.AlertFilter) (query
 	switch f.State {
 	case "":
 		where += " AND monitor_state IN ('pending','firing','stale')"
+	case "all":
+		// no state filter: history/episode queries
 	default:
 		eq("monitor_state", f.State)
 	}
@@ -99,8 +101,14 @@ func (s *QueryStore) ListAlerts(ctx context.Context, f query.AlertFilter) (query
 	eq("source_id", f.SourceID)
 	eq("cluster_id", f.ClusterID)
 	if f.Name != "" {
-		args = append(args, f.Name+"%")
-		where += " AND name LIKE $" + strconv.Itoa(len(args))
+		// Substring match, not a LIKE pattern: the console labels this 包含匹配 and
+		// position() has no wildcard metacharacters, so "%" or "_" in user input
+		// stays literal (no escaping rules to get wrong).
+		args = append(args, f.Name)
+		where += " AND position(lower($" + strconv.Itoa(len(args)) + ") in lower(name)) > 0"
+	}
+	if f.Fingerprint != "" {
+		eq("fingerprint", f.Fingerprint)
 	}
 
 	var total int64

@@ -181,28 +181,58 @@ views.system = {
 
 views.notifications = {
   async render(main) {
-    const st = window.nstatusFilter || "";
-    const d = await api("GET", "/notifications/v1?limit=100" + (st ? "&status=" + st : ""));
-    const rows = (d.tasks || []).map((t) => {
-      const cls = t.status === "sent" ? "resolved" : (t.status === "failed" ? "firing" : "pending");
-      return "<tr><td>" + esc(t.created_at) + "</td><td>" + esc(t.notification_type) +
-        '</td><td><span class="badge ' + cls + '">' + esc(t.status) + "</span></td><td>" +
-        t.attempts + "</td><td>" + esc(t.receiver_id) + "</td><td>" + esc(t.message) + "</td></tr>";
-    }).join("");
     main.innerHTML =
-      '<form class="inline" id="nf"><label>状态 <select name="status">' +
-      '<option value="">全部</option><option>pending</option><option>sent</option>' +
-      '<option>retry_scheduled</option><option>failed</option><option>suppressed</option>' +
-      '</select></label><button class="primary">过滤</button></form>' +
-      "<table><tr><th>时间</th><th>类型</th><th>状态</th><th>尝试</th><th>接收人</th><th>消息</th></tr>" +
-      (rows || '<tr><td colspan="6" class="muted">无投递记录。</td></tr>') + "</table>";
+      '<div class="card"><form class="inline" id="nf">' +
+      '<label>状态<select name="status"><option value="">全部</option><option>pending</option>' +
+      '<option>sent</option><option>retry_scheduled</option><option>failed</option>' +
+      '<option>suppressed</option></select></label>' +
+      '<label>条数<select name="limit"><option>50</option><option>100</option><option>200</option></select></label>' +
+      '<button class="primary">查询</button>' +
+      '<span class="muted">只有 failed 的任务可以重发</span></form></div>' +
+      '<div id="nlist"><p class="muted">加载中…</p></div>';
+
+    const load = async () => {
+      const q = Object.fromEntries(new FormData(document.getElementById("nf")));
+      const params = new URLSearchParams(Object.entries(q).filter((kv) => kv[1]));
+      const box = document.getElementById("nlist");
+      const d = await api("GET", "/notifications/v1?" + params.toString());
+      const list = d.tasks || [];
+      const rows = list.map((t) => {
+        const cls = t.status === "sent" ? "resolved" : (t.status === "failed" ? "firing" : "pending");
+        const canReplay = t.status === "failed";
+        return "<tr><td>" + esc(t.created_at) + "</td><td>" + esc(t.notification_type) + "</td>" +
+          '<td><span class="badge ' + cls + '">' + esc(t.status) + "</span></td>" +
+          "<td>" + esc(String(t.attempts)) + "</td>" +
+          "<td>" + esc(t.receiver_id || "—") + "</td>" +
+          '<td style="max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' +
+          esc(t.message || "") + "</td>" +
+          '<td class="row-actions">' +
+          (canReplay ? '<button data-replay="' + esc(t.task_id || t.id) + '">重发</button>' : "") +
+          "</td></tr>";
+      }).join("");
+      box.innerHTML =
+        "<table><tr><th>时间</th><th>类型</th><th>状态</th><th>尝试</th><th>接收人</th><th>消息</th><th></th></tr>" +
+        (rows || '<tr><td colspan="7" class="muted">无投递记录。</td></tr>') + "</table>" +
+        '<p class="muted">共 ' + list.length + " 条（最多 " + esc(String(q.limit || 50)) + "）</p>";
+      box.querySelectorAll("button[data-replay]").forEach((b) => {
+        b.onclick = async () => {
+          b.disabled = true;
+          try {
+            await api("POST", "/notifications/v1/" + b.dataset.replay + "/replay");
+            toast("已重新入队，稍后可在本页看到状态变化");
+            await load();
+          } catch (e) {
+            b.disabled = false;
+            toast("重发失败：" + e.message + "（只有 failed 任务可重发）", true);
+          }
+        };
+      });
+    };
     document.getElementById("nf").onsubmit = (e) => {
       e.preventDefault();
-      const v = new FormData(e.target).get("status");
-      window.nstatusFilter = v;
-      location.hash = "#/notifications";
-      views.notifications.render(main).catch(() => {});
+      load().catch((err) => { document.getElementById("nlist").innerHTML = '<p class="error">' + esc(err.message) + "</p>"; });
     };
+    await load();
   },
 };
 
@@ -320,9 +350,35 @@ views.alertDetail = {
         ${(tl.transitions || []).map((t) => `<tr><td>${ts(t.transition_at)}</td>
           <td>${esc(t.from_state || "∅")} → <b>${esc(t.to_state)}</b></td>
           <td><code>${esc(t.event_id)}</code></td></tr>`).join("") || '<tr><td colspan="3" class="muted">无迁移</td></tr>'}
-        </table></div>`;
+        </table></div>
+      <div class="card"><b>历史 episodes</b> <span class="muted">— 同一 fingerprint 的每次出现（判断是否反复）</span>
+        <div id="eps" class="mt"><span class="muted">加载中…</span></div></div>`;
+    loadEpisodes(a.alert.fingerprint, a.alert.instance_id);
   },
 };
+
+// Every episode of one logical alert (same fingerprint, any state). A flapping
+// resource shows many short episodes here even though the console otherwise
+// only lists the current ones.
+async function loadEpisodes(fingerprint, currentID) {
+  const box = document.getElementById("eps");
+  if (!box || !fingerprint) { if (box) box.innerHTML = '<span class="muted">无 fingerprint</span>'; return; }
+  try {
+    const d = await api("GET", "/alerts/v1?state=all&page_size=50&fingerprint=" + encodeURIComponent(fingerprint));
+    const list = d.alerts || [];
+    if (!list.length) { box.innerHTML = '<span class="muted">无历史记录。</span>'; return; }
+    box.innerHTML = '<table><tr><th>开始</th><th>结束</th><th>状态</th><th>最近观察</th><th></th></tr>' +
+      list.map((x) =>
+        "<tr><td>" + ts(x.starts_at) + "</td><td>" + ts(x.ends_at) + "</td>" +
+        '<td><span class="badge ' + esc(x.monitor_state) + '">' + esc(x.monitor_state) + "</span></td>" +
+        "<td>" + ts(x.last_observed_at) + "</td>" +
+        "<td>" + (x.instance_id === currentID ? '<span class="muted">当前</span>'
+          : '<a href="#/alerts/' + esc(x.instance_id) + '">查看</a>') + "</td></tr>").join("") +
+      "</table>";
+  } catch (e) {
+    box.innerHTML = '<span class="error">' + esc(e.message) + "</span>";
+  }
+}
 
 // IncidentStatus arrives as a protobuf NUMBER over the wire (docs/07:
 // 数字枚举); map it defensively regardless of the wire form.
@@ -488,13 +544,19 @@ severity EQ critical"></textarea></label>
       const matchers = f.get("matchers").split("\n").map((l) => l.trim()).filter(Boolean)
         .map((l) => { const [name, operation, ...rest] = l.split(/\s+/); return { name, operation, value: rest.join(" ") }; });
       const now = Math.floor(Date.now() / 1000);
-      await api("POST", "/policies/v1/silences", {
-        matchers,
-        starts_at: { seconds: now },
-        ends_at: { seconds: now + Number(f.get("minutes")) * 60 },
-        reason: f.get("reason") || "console",
-      });
-      route();
+      if (!matchers.length) { toast("至少要有一个 matcher", true); return; }
+      try {
+        await api("POST", "/policies/v1/silences", {
+          matchers,
+          starts_at: { seconds: now },
+          ends_at: { seconds: now + Number(f.get("minutes")) * 60 },
+          reason: f.get("reason") || "console",
+        });
+        toast("静默已创建（" + f.get("minutes") + " 分钟）");
+        route();
+      } catch (err) {
+        toast("创建失败：" + err.message, true);
+      }
     };
     document.getElementById("pv").onsubmit = async (e) => {
       e.preventDefault();
@@ -511,8 +573,13 @@ severity EQ critical"></textarea></label>
 };
 
 window.revokeSil = async function (id) {
-  await api("POST", `/policies/v1/silences/${id}/revoke`);
-  route();
+  try {
+    await api("POST", "/policies/v1/silences/" + id + "/revoke");
+    toast("静默已撤销");
+    route();
+  } catch (e) {
+    toast("撤销失败：" + e.message, true);
+  }
 };
 
 views.routes = {
@@ -601,15 +668,45 @@ window.toggleChannel = async function (id, enabled) {
 
 views.audit = {
   async render(main) {
-    // audit list joins the query service surface (auditor role has this perm)
-    const d = await api("GET", "/audit/v1");
-    main.innerHTML = `<table><tr><th>时间</th><th>操作者</th><th>操作</th><th>对象</th><th>详情</th></tr>
-      ${(d.entries || []).map((e) => `<tr>
-        <td>${esc(e.created_at)}</td><td>${esc(e.actor_id)}</td>
-        <td><code>${esc(e.operation)}</code></td>
-        <td>${esc(e.object_type)}:<code>${esc(String(e.object_id).slice(0, 8))}…</code></td>
-        <td><code>${esc(JSON.stringify(e.details))}</code></td></tr>`).join("")
-      || '<tr><td colspan="5" class="muted">暂无审计记录。</td></tr>'}</table>`;
+    let entries = [];
+    const render = () => {
+      const actor = (document.getElementById("aactor").value || "").trim().toLowerCase();
+      const kw = (document.getElementById("akw").value || "").trim().toLowerCase();
+      // Keep the ARRAY: using the joined string's length reported characters
+      // (e.g. "显示 6492 / 17 条") instead of matches.
+      const matched = entries.filter((e) => {
+        const okActor = !actor || String(e.actor_id || "").toLowerCase().includes(actor);
+        const blob = (String(e.operation || "") + " " + String(e.object_type || "") + " " +
+          JSON.stringify(e.details || {})).toLowerCase();
+        return okActor && (!kw || blob.includes(kw));
+      });
+      const rows = matched.map((e) =>
+        "<tr><td>" + esc(e.created_at) + "</td><td>" + esc(e.actor_id) + "</td>" +
+        "<td><code>" + esc(e.operation) + "</code></td>" +
+        "<td>" + esc(e.object_type) + ":<code>" + esc(String(e.object_id || "").slice(0, 8)) + "…</code></td>" +
+        '<td><code style="white-space:pre-wrap">' + esc(JSON.stringify(e.details || {})) + "</code></td></tr>").join("");
+      document.getElementById("alist").innerHTML =
+        "<table><tr><th>时间</th><th>操作者</th><th>操作</th><th>对象</th><th>详情</th></tr>" +
+        (rows || '<tr><td colspan="5" class="muted">无匹配审计记录。</td></tr>') + "</table>" +
+        '<p class="muted">显示 ' + matched.length + " / " + entries.length + " 条（在最近拉取的记录内过滤）</p>";
+    };
+    main.innerHTML =
+      '<div class="card"><form class="inline" id="af">' +
+      '<label>条数<select id="alimit"><option>100</option><option>200</option><option>500</option></select></label>' +
+      '<label>操作者<input id="aactor" placeholder="actor 包含匹配" style="width:140px"></label>' +
+      '<label>关键字<input id="akw" placeholder="操作/对象/详情" style="width:160px"></label>' +
+      '<button class="primary" type="submit">加载</button></form></div>' +
+      '<div id="alist"><p class="muted">加载中…</p></div>';
+    const load = async () => {
+      const limit = document.getElementById("alimit").value || "100";
+      const d = await api("GET", "/audit/v1?limit=" + encodeURIComponent(limit));
+      entries = d.entries || [];
+      render();
+    };
+    document.getElementById("af").onsubmit = (e) => { e.preventDefault(); load().catch((err) => toast("加载失败：" + err.message, true)); };
+    document.getElementById("aactor").oninput = render;
+    document.getElementById("akw").oninput = render;
+    await load();
   },
 };
 
