@@ -12,7 +12,9 @@ package v1
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/app/server"
@@ -23,8 +25,11 @@ import (
 	"github.com/example/alert-platform/internal/application/metricsquery"
 	"github.com/example/alert-platform/internal/application/rules"
 	"github.com/example/alert-platform/internal/application/sourcereg"
+	"github.com/oekit/logx"
 	mw "github.com/oekit/middleware"
 	ekiterrors "github.com/oekit/pkg/errors"
+
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // RuleService is bound by cmd wiring; nil fails closed with 503.
@@ -194,6 +199,35 @@ func ensureRuleEngineSource(ctx context.Context, tenantID, clusterID string) (st
 	return created.SourceID, nil
 }
 
+// resolveRuleAlert pushes one RESOLVED verdict for a rule that will no longer be
+// evaluated (disabled or deleted), so its alert does not linger as firing
+// forever. Idempotent by construction: minute-bucketed event id.
+func resolveRuleAlert(ctx context.Context, r *rules.Rule) {
+	if Ingest == nil {
+		return
+	}
+	now := time.Now().UTC()
+	eventID := "rule:" + r.ID + ":resolve:" + strconv.FormatInt(now.Unix()/60, 10)
+	ev := &eventv1.AlertEvent{
+		EventId: eventID, TransportId: eventID, EventKey: eventID,
+		TenantId: r.TenantID,
+		Source: &eventv1.SourceRef{SourceId: r.SourceID, SourceType: eventv1.SourceType_SOURCE_TYPE_CUSTOM,
+			ExternalRuleId: r.Metric, SourceVersion: "rule-engine/v1"},
+		Resource: &eventv1.ResourceRef{ClusterId: r.ClusterID, Namespace: r.Namespace,
+			ResourceType: "metric", ResourceUid: r.ID, ResourceName: r.Metric},
+		Kind:       eventv1.EventKind_EVENT_KIND_STATEFUL,
+		Signal:     eventv1.EventSignal_EVENT_SIGNAL_RESOLVED,
+		Severity:   eventv1.Severity_SEVERITY_INFO,
+		AlertName:  r.Name,
+		Labels:     rules.StableLabels(r),
+		OccurredAt: timestamppb.New(now), ReceivedAt: timestamppb.New(now),
+		StartsAt: timestamppb.New(now), EndsAt: timestamppb.New(now),
+	}
+	if _, err := Ingest.PushBatch(ctx, "rule-resolve-"+r.ID+"-"+strconv.FormatInt(now.Unix()/60, 10), []*eventv1.AlertEvent{ev}); err != nil {
+		logx.CtxWarn(ctx, "rule resolve emit failed", logx.ErrKey, err, "rule", r.Name)
+	}
+}
+
 // SetRuleEnabled . @router /rules/v1/{rule_id} [PATCH]
 func SetRuleEnabled(ctx context.Context, c *app.RequestContext) {
 	var req struct {
@@ -222,6 +256,11 @@ func SetRuleEnabled(ctx context.Context, c *app.RequestContext) {
 		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(50001, 500, "update rule failed"))
 		return
 	}
+	// A disabled rule stops being evaluated, so nothing would ever clear its
+	// alert: resolve it here (same ingest path as a normal recovery).
+	if !r.Enabled {
+		resolveRuleAlert(ctx, r)
+	}
 	audit(ctx, id.TenantID, id.ActorID, "rule.set_enabled", "alert_rule", r.ID,
 		map[string]any{"enabled": r.Enabled})
 	mw.SuccessResp(c, toRuleView(r))
@@ -238,12 +277,18 @@ func DeleteRule(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 	ruleID := c.Param("rule_id")
+	before, _ := svc.List(ctx, id.TenantID)
 	if err := svc.Delete(ctx, id.TenantID, ruleID); err != nil {
 		if failOn(ctx, c, err, rules.ErrNotFound, 40401, "rule not found") {
 			return
 		}
 		mw.Fail(ctx, c, ekiterrors.NewBizErrorWithStatus(50001, 500, "delete rule failed"))
 		return
+	}
+	for _, r := range before {
+		if r.ID == ruleID {
+			resolveRuleAlert(ctx, r)
+		}
 	}
 	audit(ctx, id.TenantID, id.ActorID, "rule.delete", "alert_rule", ruleID, nil)
 	mw.SuccessResp(c, map[string]any{"deleted": ruleID})

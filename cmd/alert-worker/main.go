@@ -152,7 +152,7 @@ func main() {
 					postgres.NewRuleStore(pool),
 					metricsquery.NewService(promclient.New(cfg.PrometheusURL)),
 					ingest.NewService(kafka.NewProducer(brokers, cfg.KafkaTopic)),
-					store, uuid.NewString())
+					postgres.NewNamedLeaser(store, "rule.engine"), uuid.NewString())
 				group.Go(worker.Task{Name: "rule-engine", Critical: false, Run: engine.Run})
 			} else {
 				logx.CtxWarn(ctx, "rule engine DISABLED (ALERT_PROMETHEUS_URL empty); metric rules will not be evaluated",

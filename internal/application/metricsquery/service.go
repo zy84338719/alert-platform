@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 )
@@ -203,6 +204,30 @@ func (s *Service) Query(ctx context.Context, name, tenantID string, platform boo
 	return Result{
 		Metric: entry.Name, Unit: entry.Unit,
 		Start: start.UTC().Format(time.RFC3339), End: end.UTC().Format(time.RFC3339),
-		StepSeconds: int(step.Seconds()), Series: series,
+		StepSeconds: int(step.Seconds()), Series: finiteSeries(series),
 	}, nil
+}
+
+// finiteSeries drops NaN/±Inf points. Prometheus legitimately answers NaN for
+// histogram_quantile over empty buckets (and ±Inf for some divisions); those
+// values are valid floats but NOT valid JSON, so encoding the envelope panicked
+// with "json: unsupported value: NaN" and the metrics center returned 500 for
+// exactly the latency (P95) metrics it exists to show. A series that is left
+// empty is dropped rather than reported as a flat line at zero.
+func finiteSeries(in []Series) []Series {
+	out := make([]Series, 0, len(in))
+	for _, s := range in {
+		pts := make([][2]float64, 0, len(s.Points))
+		for _, pt := range s.Points {
+			if math.IsNaN(pt[1]) || math.IsInf(pt[1], 0) {
+				continue
+			}
+			pts = append(pts, pt)
+		}
+		if len(pts) == 0 {
+			continue
+		}
+		out = append(out, Series{Labels: s.Labels, Points: pts})
+	}
+	return out
 }

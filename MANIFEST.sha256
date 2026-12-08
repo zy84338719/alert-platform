@@ -10,7 +10,7 @@ ac54814d1a847a2fedae4ffed080caf926c16249827f3ec120226b5bcd990a9a  ./buf.gen.yaml
 c291b244bb3202cdd32054f90e77dc0dc7466e6561646e9434b9410cbbc065c1  ./cmd/alert-api/main.go
 9c9a5a35ee663a1e6a903445da196afc8d581506a44858c50cc3e0da09c6a8eb  ./cmd/alert-edge/main.go
 58b5355e4dab67c52d16424297c2fb2bbef8715c4480cadefa802a1ac3df79d8  ./cmd/alert-migrate/main.go
-0c8bdde95a78de20d554ab0801fd2a58df475afa65946014b6a27a6ec811d7f3  ./cmd/alert-worker/main.go
+45c10db44978101c929192fe846dde4ca79b71f2eb3805df340a51b4e4a7c5f9  ./cmd/alert-worker/main.go
 a4b4132b1c9520b3513890345f6f8de3d6c431cfc90a22b964359f7930bba76e  ./cmd/alert-worker/profile.go
 bff47b0ef0a3eadbae1f5494a777be92de308a02e29ccbba4e7a4fe473e94bdf  ./cmd/alert-worker/profile_test.go
 cea8e40ddff0f375821cd77741456e9166fd5a757925905b782d92912a6d55d6  ./cmd/loadgen/main.go
@@ -173,7 +173,7 @@ e0b9552014dcd4aa3b25a344c2e0d19c518a7bee248ace1b4f5a5197d13f7dcf  ./internal/ada
 0372db9d3a3567259840189aebbffda834c29424dd45edcecc753bccb3ec702e  ./internal/adapter/inbound/http/v1/policy_sim_api_test.go
 71a9c6b959e2306efc90ab75d539b5849d8a12c366db9ebb34f16d3956329d67  ./internal/adapter/inbound/http/v1/query_service.go
 b0fb42746de66e856ada5a147ce889805f1cf84a46f8599938586a1302bcd034  ./internal/adapter/inbound/http/v1/respond.go
-1cb3ef8a5c6074f2db71a1de443226b26738f1c2fac0184b2d7c30c2b1fe3061  ./internal/adapter/inbound/http/v1/rules_api.go
+954a09efc2b5a26496ab07b5ea9c1c74130fb29c11e0e32cf55acdef7115b76f  ./internal/adapter/inbound/http/v1/rules_api.go
 f4e891d7b475fac8d7dcbc21b78b65a007091fdfdc112229469f2566838dea91  ./internal/adapter/inbound/http/v1/silence_service.go
 2b17e8c519b5dd00d47598af715c397bde5486912e01f94192740eb6db3fb559  ./internal/adapter/inbound/http/v1/silence_time_test.go
 be7d9fb52ddd476ef6b2e7526575778f29b4685e8c81b592bfb1fa30d09c1960  ./internal/adapter/inbound/http/v1/source_service.go
@@ -214,7 +214,8 @@ ca949391fc5bab4c14239aaec680f1eb84fb4de5734b60d8130ca0c4817b0b19  ./internal/app
 7710fb44471a072a81bab5321aa176b7ad3db42716b39961395afe1c04ad7c32  ./internal/application/ingest/service_test.go
 4052836535b99ce638fc8aa5b9ab23513b7c790ffc1ca8a765f5d183f5be2990  ./internal/application/lifecycle/service.go
 e885bf3a4b2bb3052e9fe367d91de06fc3d8c906a73dda9b44480f0ea8431ac5  ./internal/application/lifecycle/service_test.go
-1be4f1f9565c7c6c5bb2d9ce98b620cf81ed129a6fcd3850fea320aace7cdf36  ./internal/application/metricsquery/service.go
+a3953f4b40481995017a5646eb67eee08bff35302cccfa19717540cf8d15c1b5  ./internal/application/metricsquery/finite_test.go
+0c0599831393a752af19edbab081844673e41e4dcc300b822c55006d618063a7  ./internal/application/metricsquery/service.go
 7fcca217dd89a952e965d81cf11b103875f016717cc98140ddf6fd8934ac4e48  ./internal/application/metricsquery/service_test.go
 a2a97d2b003a388c340314c6ae3b292083a3a589e061b4afcc3eca57c6953c15  ./internal/application/metricsutil/register.go
 7d1e09cac66e95a75fb26a11e993ab7631a42c4d3e1521df44a8325fafb706ed  ./internal/application/notify/metrics.go
@@ -245,7 +246,7 @@ e49063c3886323873d22cc0a964588a13aba54c66718a6cbb5a70385c1728eee  ./internal/app
 459d91adedfd07b0aaaa7fd18349a5fad6fc498bbacde9d824ce425fd466033a  ./internal/application/rollout/rollout_test.go
 c829eff91685ed4566ed024f6a9014b51b497a370721aa5cc447846d9a5610c0  ./internal/application/routing/routing_test.go
 5b823978976e01884b5e8f9fcac65647adb7b52b468805cf982ebadf8388b047  ./internal/application/routing/service.go
-432e2c4bc50c01e5497b77f0cacbd81d257f2b39756016f287a476e709bd520c  ./internal/application/rules/service.go
+2293bdd85a5a3199be36285bd6c1d323c5ccbdd75e84776405c55f251d19e978  ./internal/application/rules/service.go
 0ee03c9783e93922ddf476024bc9509cb74fc8ce0ff3491d014ec763a35cf345  ./internal/application/rules/service_test.go
 b7db0d65a8afe9808c75726a180d55b42607e9633552c9e1fc9138ee69d2640a  ./internal/application/sourcereg/cache.go
 a33591867db81f14f5abc9187977c27dca50436d98db0f24f0238b44aac7d277  ./internal/application/sourcereg/cache_test.go
@@ -311,6 +312,7 @@ a8f3816f7b27d40362d33fa6999342ccf5a81d4d4d2c469d0ef59a16e7a30f67  ./internal/inf
 32267f26332640bfb8c2d4c556367304bec024b21f2e2ae73a71f23d01b251a9  ./internal/infrastructure/postgres/lifecycle_store_test.go
 658dc6f412931c14eaee720e56148868d010a852986d656b98309623c512f26d  ./internal/infrastructure/postgres/migrate.go
 1b575288733da28f1e61295755f422bbd93c24cf4ab78855881e660789b4dd45  ./internal/infrastructure/postgres/migrate_test.go
+9c42f4b8df19986e159c574f338485fb19b8a4fae24a417b95ca4d3b3ddc4ecb  ./internal/infrastructure/postgres/named_leaser.go
 298f51cf9248b7f7207687bdae902ddd207c59ab7fd14061abc88f000e879443  ./internal/infrastructure/postgres/network_correlation_test.go
 d38bd5d5c680a4d5fab40d099a0140fd9b5de933bf125bfacb25de4c23859892  ./internal/infrastructure/postgres/network_store.go
 52fbe1fad2f22e5708c98578b15009a7910b46e1c5054a95702bec5840ab453c  ./internal/infrastructure/postgres/notify_test.go

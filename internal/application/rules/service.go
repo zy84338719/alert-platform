@@ -177,6 +177,8 @@ func NewEngine(store Store, query QueryPort, emit EmitPort, leaser Leaser, owner
 }
 
 func (e *Engine) Run(ctx context.Context) error {
+	logx.CtxInfo(ctx, "rule engine started", "interval", e.interval.String(), "step", e.step.String(),
+		"leased", e.owner != "" && e.leaser != nil)
 	loop := worker.LeasedLoop{Interval: e.interval, Name: "rule-engine", Task: e.RunOnce}
 	if e.owner != "" && e.leaser != nil {
 		loop.Owner = e.owner
@@ -193,6 +195,7 @@ func (e *Engine) RunOnce(ctx context.Context) {
 		logx.CtxError(ctx, "rule engine: list enabled rules failed", logx.ErrKey, err)
 		return
 	}
+	logx.CtxInfo(ctx, "rule engine tick", "enabled_rules", len(enabled))
 	for _, r := range enabled {
 		if err := e.evaluate(ctx, r); err != nil {
 			logx.CtxError(ctx, "rule engine: evaluation failed", logx.ErrKey, err, "rule", r.Name, "id", r.ID)
@@ -285,6 +288,18 @@ func compare(v float64, cmp string, t float64) bool {
 	return false
 }
 
+// StableLabels returns the identity-bearing labels of a rule. They MUST be
+// identical for the FIRING and RESOLVED verdicts: the alert fingerprint hashes
+// every label (ingest.Identity.Dimensions), so a missing label makes the
+// recovery a different alert and leaves the firing one behind forever.
+func StableLabels(r *Rule) map[string]string {
+	return map[string]string{
+		"metric":    r.Metric,
+		"rule":      r.Name,
+		"threshold": comparators[r.Comparator] + " " + strconv.FormatFloat(r.Threshold, 'f', -1, 64),
+	}
+}
+
 // emitVerdict pushes one verdict into the ingest pipeline. The batch id is
 // minute-bucketed so a persistent breach emits one durable event per minute
 // (the alert's last_seen advances) instead of one per 30s tick.
@@ -310,11 +325,18 @@ func (e *Engine) emitVerdict(ctx context.Context, r *Rule, now time.Time, value 
 			ResourceUid:  r.ID,
 			ResourceName: r.Metric,
 		},
-		Kind:       eventv1.EventKind_EVENT_KIND_STATEFUL,
-		Signal:     signal,
-		Severity:   severities[r.Severity],
-		AlertName:  r.Name,
-		Labels:     map[string]string{"metric": r.Metric, "rule": r.Name, "value": strconv.FormatFloat(value, 'f', -1, 64), "threshold": comparators[r.Comparator] + " " + strconv.FormatFloat(r.Threshold, 'f', -1, 64)},
+		Kind:      eventv1.EventKind_EVENT_KIND_STATEFUL,
+		Signal:    signal,
+		Severity:  severities[r.Severity],
+		AlertName: r.Name,
+		// Labels are STATIC per rule: they feed the alert fingerprint
+		// (tenant|source|rule|cluster|entity_uid|dimensions), so a per-tick
+		// value in labels would fork a new alert every evaluation. The live
+		// value travels in annotations instead.
+		Labels: StableLabels(r),
+		Annotations: map[string]string{"value": strconv.FormatFloat(value, 'f', -1, 64),
+			"summary": fmt.Sprintf("%s: %s %s %.4g (当前 %.4g)", r.Name, r.Metric,
+				comparators[r.Comparator], r.Threshold, value)},
 		OccurredAt: timestamppb.New(now),
 		ReceivedAt: timestamppb.New(now),
 		StartsAt:   timestamppb.New(now),
