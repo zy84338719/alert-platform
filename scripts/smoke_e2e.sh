@@ -25,8 +25,12 @@ log "step 1/7: dependencies health (compose)"
 # Self-healing: dev_up.sh down (used by the previous run's teardown) stops the
 # compose dependencies, so bring them back idempotently before checking.
 docker compose -f deploy/dev/docker-compose.yaml up -d >/dev/null
-docker compose -f deploy/dev/docker-compose.yaml ps --status running | grep -q postgres || die "dev postgres not running (make dev-deps)"
-docker compose -f deploy/dev/docker-compose.yaml ps --status running | grep -q kafka || die "dev kafka not running (make dev-deps)"
+# Capture once and match locally: `docker compose ps | grep -q` makes grep exit
+# early, the writer dies of SIGPIPE, and `set -o pipefail` then fails the whole
+# pipeline on a healthy stack (measured: 7/20 runs failed).
+running="$(docker compose -f deploy/dev/docker-compose.yaml ps --status running)"
+grep -q postgres <<< "$running" || die "dev postgres not running (make dev-deps)"
+grep -q kafka <<< "$running" || die "dev kafka not running (make dev-deps)"
 
 # P7/R20: the consumer quarantines contract-violating events into the DLQ and
 # the relay publishes lifecycle events — both topics must exist locally
