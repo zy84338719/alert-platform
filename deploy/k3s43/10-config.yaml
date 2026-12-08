@@ -1,0 +1,24 @@
+# 共享配置。PG 凭据单独放 Secret（out-of-band 创建，见 README），
+# 本环境复用集群已有的 PostgreSQL（argus 命名空间）与 Kafka（kafka 命名空间）。
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: alert-platform-env
+  namespace: alert-platform
+  labels:
+    app.kubernetes.io/name: alert-platform
+data:
+  LOG_LEVEL: "info"
+  # 共享 Kafka（3 broker，clusterIP Service）
+  ALERT_KAFKA_BROKERS: "kafka.kafka.svc.cluster.local:9092"
+  ALERT_KAFKA_TOPIC: "alert.events"
+  ALERT_KAFKA_GROUP: "alert-worker-k3s43"
+  # 面向办公网的访问地址（NodePort 30707）
+  ALERT_API_ORIGIN: "http://10.60.226.43:30707"
+  ALERT_API_ADDR: ":8080"
+  ALERT_WORKER_ADDR: ":8081"
+  ALERT_STALE_AFTER: "5m"
+  # 维护型循环（retention/telemetry/archive）默认时长；本环境未接 ClickHouse，
+  # 归档/对账循环不会启动（cfg.ClickhouseURL 为空）。
+  ALERT_RETENTION_INTERVAL: "1h"
+  ALERT_RECONCILE_INTERVAL: "30s"

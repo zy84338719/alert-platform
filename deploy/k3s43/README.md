@@ -1,0 +1,468 @@
+# alert-platform 在 43 集群（k3s43）的部署套件
+
+本目录是 **43 环境的落地件**：kubectl 上下文 `k3s43`，三台 aarch64 节点
+`10.60.226.43/44/45`（Ubuntu 24.04，k3s v1.32.5）。上游 `deploy/helm` 保持原样未改。
+
+## 该环境的硬约束（决定了这里的每个选择）
+
+| 约束 | 影响 |
+|---|---|
+| 节点**拉不到任何镜像**（无 registry 可达）；办公网只能访问「节点 IP + NodePort」 | 镜像必须本机构建后**逐节点离线灌入 containerd**，`imagePullPolicy: Never`；不用 Ingress，改 NodePort |
+| 集群已有共享 PostgreSQL（`argus` 命名空间 `argus-pg`）与 3 节点 Kafka（`kafka/kafka:9092`） | 复用，不再自带中间件（按既定选型：PG/Kafka 复用共享实例） |
+| 无 Helm CLI | 用本目录的纯清单 `kubectl apply`，不引入 chart 依赖 |
+
+## 组成
+
+| 文件 | 说明 |
+|---|---|
+| `00-namespace.yaml` | 命名空间 `alert-platform` |
+| `10-config.yaml` | ConfigMap：共享 Kafka 地址、topic、consumer group、监听地址 |
+| `20-migrate-job.yaml` | schema 迁移 Job（幂等；镜像内置 `migrations/`） |
+| `30-api.yaml` | 控制面 API + 内置控制台（Deployment×2 + **NodePort 30707**） |
+| `40-worker.yaml` | `WORKER_PROFILE=all`×1（relay/notifier/escalation/维护循环，DB 租约单写）+ `WORKER_PROFILE=processor`×2（只消费，按分区扩） |
+| `import-image.sh` | `docker save → kubectl cp → k3s ctr images import` 逐节点灌镜像 |
+
+## 部署（可复现）
+
+```bash
+# 1) 本机交叉编译 + 建镜像（不拉 golang 基础镜像，避免 docker.io 不可达）
+cd <repo>
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath \
+  -ldflags "-s -w -X main.version=0.7.0-dev" -o .dev/dist/bin/alert-api ./cmd/alert-api   # worker/edge/migrate 同法
+cp -R etc migrations .dev/dist/
+docker build --platform linux/arm64 -t alert-platform:0.7.0-dev .dev/dist
+
+# 2) 灌镜像到三个节点
+bash deploy/k3s43/import-image.sh
+
+# 3) PG 凭据（out-of-band，不落仓库）：在共享 PG 里建库/角色后写 Secret
+kubectl -n alert-platform create secret generic alert-pg \
+  --from-literal=dsn='postgres://alert:<口令>@argus-pg.argus.svc.cluster.local:5432/alert_platform?sslmode=disable'
+
+# 4) 应用
+kubectl apply -f deploy/k3s43/00-namespace.yaml -f deploy/k3s43/10-config.yaml \
+  -f deploy/k3s43/20-migrate-job.yaml
+kubectl -n alert-platform wait --for=condition=complete job/alert-platform-migrate --timeout=180s
+kubectl apply -f deploy/k3s43/30-api.yaml -f deploy/k3s43/40-worker.yaml
+```
+
+## 访问
+
+- 控制台：<http://10.60.226.43:30707/console>
+- API：`http://10.60.226.43:30707/`（`/healthz`、`/readyz`、`/livez`、`/version`、`/metrics`）
+- 需要 Bearer 令牌；控制台令牌存在 Secret `alert-console-token`（`token`/actor=`ops-admin`，platform_admin）：
+  ```bash
+  kubectl -n alert-platform get secret alert-console-token -o jsonpath='{.data.token}' | base64 -d
+  ```
+  令牌哈希按 `sha256("platform-token/v1|" + token)` 入 `platform_tokens`；轮换时删行重铸。
+- 指标：worker 侧 `alert-platform-worker-metrics.alert-platform.svc:8081/metrics`（ClusterIP，供 Prometheus 抓）
+
+## 已核对的状态（2026-12-08）
+
+- 镜像 `alert-platform:0.7.0-dev`（`sha256:3a43be51…`），三节点 containerd digest 与本机一致。
+- 迁移 Job 输出 `schema version 22`（含 0022 correlation 索引），`/readyz` 200，`/version` = `0.7.0-dev`。
+- 冒烟：注册来源 → `POST /ingest/v1/events:batch` 202 → `event_receipts=3`、`alert_instances=3`（firing）。
+- `alert_platform_consumer_lag{group="alert-worker-k3s43",topic="alert.events"} = 0`。
+- 重启/重导顺序：`import-image.sh` → `kubectl rollout restart`（tag 固定 + pullPolicy Never，**不重启不会换镜像**）。
+
+## 与上游差异 / 已知边界
+
+- **未接 ClickHouse**：`ALERT_CLICKHOUSE_URL` 为空 ⇒ 归档与 PG↔CH 对账循环不启动，历史查询只走 PG 窗口。
+- **未接 Prometheus**：`ALERT_PROMETHEUS_URL` 为空 ⇒ 控制台「指标中心」返回 503（fail-closed）。
+- **未启用 Edge**：`alert-edge` 需要上行身份（`ALERT_EDGE_UPLINK_TOKEN` / 来源令牌）与 WAL 卷，本环境未下发。
+- **PG 为共享实例**：库 `alert_platform` 与角色 `alert` 独立于 `argus` 业务库；`sslmode=disable`
+  （内网明文，日志有 WARN，生产需改 `verify-full`）。
+- **Kafka 为共享集群**：topic `alert.events/alert.dlq.v1/alert.lifecycle.v1` 各 6 分区、RF=1。
+  扩分区会改变 key→partition 映射，低峰操作（见 `docs/12` 容量 runbook）。
+- 节点重启/k3s 重装后需重跑 `import-image.sh`（镜像只在 containerd content store）。
+- 控制台静态页在 `/console`（根路径 `/` 是 404，符合上游实现）。
+
+
+## 监控告警聚合接入（各平台指标 → 统一告警）
+
+目标：把集群里各平台（监控栈、业务命名空间、节点、SLO）的指标告警统一汇聚到 alert-platform，
+由其做去重、关联合并、路由/静默与通知，而不是每个栈各发一套。
+
+### 现状盘点（2026-12-08 实测）
+
+| 数据源 | 位置 | 接入方式 | 状态 |
+|---|---|---|---|
+| Prometheus / Alertmanager（kube-prometheus-stack） | `monitoring`，AM 3 副本 | Alertmanager webhook | ✅ 已接（本文件） |
+| PrometheusRule 规则集（13 组：kube-prometheus / infra-business / infra-nodes / infra-slo …） | `monitoring` | 随 AM 汇聚 | ✅ 已随上一条进入 |
+| DeepFlow（CE） | `deepflow` | 无原生推送（企业版能力） | ⛔ 未接；`event.alert_event` 近 24h 0 条，本环境也未配告警策略 |
+| HUATUO | 未部署 | — | ⛔ 无 |
+| OpenTelemetry（otel-agent） | `open-telemetry` | 仅 trace/指标采集，无告警 | ⛔ 无告警面 |
+
+### 1) 注册 Alertmanager 来源（token 只返回一次）
+
+```bash
+TOKEN=$(kubectl -n alert-platform get secret alert-console-token -o jsonpath='{.data.token}' | base64 -d)
+curl -sS -X POST http://10.60.226.43:30707/sources/v1 \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name":"k3s43-prometheus","source_type":2,"vendor_version":"v2","cluster_id":"k3s43"}'
+# → data.credential_token（aps_…），只出现一次
+```
+
+`source_type` 必须是**数值枚举**（1=deepflow、2=alertmanager、3=huatuo、4=custom），传字符串会 400。
+
+### 2) Alertmanager 增加投递路由
+
+改 `monitoring/alertmanager-main` Secret 的 `alertmanager.yaml`（即 operator 的基线配置）：
+
+```yaml
+route:
+  routes:
+    # 放在 routes 最前面 + continue: true：先送平台，再走原有 ops 路由，不改现有通知行为
+    - receiver: 'alert-platform'
+      continue: true
+      matchers:
+        - severity =~ "warning|critical"
+        - alertname !~ "Watchdog|InfoInhibitor|CPUThrottlingHigh"
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: 4h
+receivers:
+  - name: 'alert-platform'
+    webhook_configs:
+      - url: 'http://alert-platform-api.alert-platform.svc.cluster.local/ingest/external/alertmanager/v1/events'
+        send_resolved: true
+        max_alerts: 0
+        http_config:
+          authorization:
+            type: Bearer
+            credentials: '<上一步的 aps_ 令牌>'
+```
+
+改完校验并热加载（容器根文件系统只读，`/tmp` 不能写）：
+
+```bash
+# 用同镜像起临时 Pod 跑 amtool check-config；再 patch Secret；然后 POST /-/reload
+kubectl -n monitoring patch secret alertmanager-main --type=merge \
+  -p "{\"data\":{\"alertmanager.yaml\":\"$(base64 -i am-new.yaml | tr -d '\\n')\"}}"
+curl -X POST http://10.60.226.43:32597/-/reload     # NodePort 32597 = AM 9093
+```
+
+> 坑：改 Secret 后 operator 会重写 `alertmanager-main-generated`，但 **Pod 里的挂载文件不会立刻变化、
+> AM 也不会自动重载**；必须显式 `POST /-/reload`。另外该 Secret 是 chart/Argo 的配置源，
+> 上游升级可能覆盖——长期做法是给 Alertmanager CR 加 `alertmanagerConfigSelector` 并改用
+> `AlertmanagerConfig` CR。
+
+### 3) 指标中心接 Prometheus
+
+```bash
+kubectl -n alert-platform patch configmap alert-platform-env --type=merge \
+  -p '{"data":{"ALERT_PROMETHEUS_URL":"http://prometheus-k8s.monitoring.svc.cluster.local:9090"}}'
+kubectl -n alert-platform rollout restart deploy/alert-platform-api
+```
+
+之前 `/metrics/v1/catalog` 返回 503（fail-closed）；接上后 200，控制台「指标」页可用（21 个指标）。
+
+### 4) 验证
+
+```bash
+# 平台侧：实例数应从个位数涨到两百以上，且 API 日志出现 vendor batch accepted
+kubectl -n argus exec argus-pg-546b58b6fc-6nlw8 -- psql -U alert -d alert_platform \
+  -qtAc "select count(*) from alert_instances"
+kubectl -n alert-platform logs deploy/alert-platform-api | grep 'vendor batch accepted' | tail
+
+# 合并验证：同一 pod/service 的两条告警应合成 1 个 incident，证据可查
+kubectl -n argus exec argus-pg-546b58b6fc-6nlw8 -- psql -U alert -d alert_platform -qtAc \
+  "select incident_id::text, count(*) from incident_alerts group by 1 having count(*)>1"
+```
+
+实测结果：AM 推来 89+ 批次、实例 8 → 203+；人为推两条同 Pod 告警（DemoCPUHigh / DemoLatencyHigh）
+被合成 1 个 incident，`relation_type=auto_correlated`，证据为
+`uid_graph pod:demo-pod-uid-1`、`pod:demo-shop/checkout-…`、`service:demo-shop/checkout`、
+`time_window starts within 10m`。
+
+### 5) 已知问题与降噪建议
+
+- **关联窗口**：合并要求两条告警起点相差 ≤10 分钟且共享身份 token（pod/service/node 标签）。
+  集群里积压的历史告警起点相差数小时，不会互相合并——新建告警才会聚合，这是确定性规则的设计。
+- **噪声占比高**：380 条活跃告警里 test-protocol(59)/sp3-cyq(52)/bench-test(21)/http2-test(15) 等
+  测试命名空间占大头。建议在 AM 路由侧直接按 namespace 排除，或在平台侧用静默/路由策略治理。
+- **AM 自带的邮件通道当前是坏的**：`smtp_smarthost 10.60.226.43:2525` 返回
+  `452 Sender address blocked by rate limit`，ops 收不到邮件。接入平台后可以把通知改由平台统一发，
+  或先修 smarthost 限流。
+- **DeepFlow 桥接**（若需要）：CE 无推送端点，可在 `event.alert_event` 上做增量导出
+  （按 `time` 游标）转成 `/ingest/external/deepflow/v7_2/events` 或 `/ingest/v1/events:batch` 的报文。
+
+
+### 6) 降噪（2026-12-08 实测）
+
+**杠杆选在入口**：平台的 `silences` 只作用于通知投递（routing 包注释：route → silence → outbox），
+不减少告警与 Incident，所以降噪必须做在 Alertmanager 路由 matcher 上。
+
+最终生效的三条 matcher（`routes[0] = alert-platform`，`continue: true`）：
+
+```yaml
+matchers:
+  - severity =~ "warning|critical"
+  - alertname !~ "Watchdog|InfoInhibitor|CPUThrottlingHigh|SmokeInsights.*|SmokePodLogErrorsHigh"
+  - namespace !~ "^(test-.*|bench-.*|sp3-.*|http2-test|nginx-test.*|tcp-zero-window|tcp-retransmission-ratio|app-connect-ratio|app-abnormal-ratio|.*-demo.*)$"
+```
+
+效果（2026-12-08 15:25–15:35）：
+
+| 指标 | 前 | 后 |
+|---|---|---|
+| AM 活跃告警 | 387 | 110（过滤 277：测试命名空间 213 / severity=info 55 / 自检类 9） |
+| 平台实例 | 360 | **134**（firing 117） |
+| 降噪后 3 分钟新增噪声 | — | **0** |
+
+历史噪声清理：删掉 228 个测试/演示实例及其 incident（含 240 条 transitions、546 条 escalations），
+删前用 `pg_dump --data-only -t alert_instances -t incidents -t incident_alerts` 备份到
+`/tmp/alert_backup_*.sql.gz`。
+
+⚠ 两个坑：
+- `event_receipts` 未删（无命名空间列，且是幂等凭据）。同一告警指纹在 **7 天**（`ALERT_RETENTION_RECEIPTS=168h`）
+  内若重新被排除后放开，会被 receipts 去重而不重建；过期后自然恢复。
+- Alertmanager 会把 matcher 规范化成 `namespace!~"..."`（**没有空格**），用 `grep "namespace !~"` 验证会误判为"未加载"。
+  另外配置是**逐副本**加载的，改完 Secret 要对三个副本各自 `POST /-/reload`（或等 config-reloader 触发后再验一次 API）。
+
+**剩余 117 条 firing 的构成**（都是真实信号，不建议再机械过滤）：
+cluster-scoped 77（NodeSystemdServiceFailed 19、NodeClockNotSynchronising 8、RdInsights* 12、InfraGitOps* 12…）、
+`fuxi` 29（KubePodCrashLooping / KubeDeploymentReplicasMismatch 集中在 fuxi 这个业务命名空间）、
+`default` 3、`rainbow-bridge` 2、`bianque` 2、`kube-system` 2、`monitoring` 1（AlertmanagerFailedToSendAlerts，正是上面那个 SMTP 限流）。
+
+
+## 7) 规则配置、可视化与指标中心联动（2026-12-08）
+
+### 规则配置（平台侧指标规则）
+
+控制台新增「规则」页（`#/rules`），API `/rules/v1`（GET/POST/PATCH/DELETE，
+权限 `policies:read`/`policies:write`，写操作落审计）。规则 = **白名单指标 + 比较条件 + 持续时间**：
+
+```bash
+TOKEN=$(kubectl -n alert-platform get secret alert-console-token -o jsonpath='{.data.token}' | base64 -d)
+curl -sS -X POST http://10.60.226.43:30707/rules/v1 \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name":"摄入速率偏低","metric":"ingest_events_rate","comparator":"lt","threshold":5,
+       "for_seconds":30,"severity":"WARNING","namespace":"alert-platform","cluster_id":"k3s43"}'
+```
+
+- 指标必须来自 `/metrics/v1/catalog` 白名单（**不接受任何前端 PromQL**）；实测非法指标返回
+  `400 invalid rule: unknown metric …`。
+- worker 维护 profile 每 30s 评估（`rule-engine`，单飞租约 `rule.engine`）：取 worst series，
+  要求整个 `for_seconds` 窗口都满足条件；命中/恢复各发一条**边沿事件**，经 `ingest.PushBatch`
+  回灌同一告警链路 —— 去重、指纹状态机、关联、Incident、通知全部复用。
+- 规则命中的告警归属租户下 CUSTOM 来源 `platform-rule-engine`。
+- 停用/删除规则会补发一条 RESOLVED（否则告警会一直 firing）。
+- 实测：新建 → 下一轮 tick 出 `摄入速率偏低 | firing`（仅 1 条实例）→ 停用 → 同一条变 `resolved`。
+
+### 可视化
+
+- **总览**新增：近 1 小时趋势（摄入速率 / 消费延迟 / 处理 P95，SVG 迷你折线）+ 活跃告警按命名空间分布（条形）。
+- **指标中心**保留指标下拉 + 时间窗/步长 + 折线，多数指标可直接联动上面的趋势卡。
+
+### 让 Prometheus 抓平台自身指标（可视化与规则的前提）
+
+指标中心/规则引擎都读 `ALERT_PROMETHEUS_URL`；但**平台自身指标要先被 Prometheus 抓取**：
+
+```bash
+kubectl apply -f deploy/k3s43/50-servicemonitor.yaml   # api:8080/metrics + worker:8081/metrics
+kubectl apply -f deploy/k3s43/55-prometheus-rbac.yaml  # Role/RoleBinding：list/watch services/endpoints/pods
+```
+
+⚠ 两个实测坑：
+
+1. **RBAC 必须补**。operator 会按 ServiceMonitor 生成 job，但 Prometheus 的 SA
+   （`monitoring/prometheus-k8s`）在这套集群里只有部分命名空间的授权，缺 RoleBinding 时
+   `/api/v1/targets` 里根本没有我们的 target，日志报
+   `cannot list resource "services" … in the namespace "alert-platform"`。生成配置里能看到 job ≠ 抓得到。
+2. **ServiceMonitor 改动要等 operator 重新生成 + Prometheus reload**（约 30–60s），别拿"配置里有 job"当"已生效"。
+
+### 本次顺带修复的两个真 bug
+
+1. **租约抢锁**：`postgres.Store.AcquireLease/ReleaseLease` 是**硬编码到 `escalation.correlate`** 的
+   （AUD-008 专用），把它当通用租约传给新循环，两个组件会抢同一行、新循环永远拿不到 tick（表现为"引擎启动了但一直不评估"）。
+   新增 `postgres.NamedLeaser`（按 `AcquireNamedLease`/`ReleaseNamedLease` 绑定租约名），规则引擎用 `rule.engine`。
+2. **指标中心 NaN 500**：`histogram_quantile` 在空桶时返回 `NaN`，`encoding/json` 不支持 NaN →
+   请求 **panic 成 500**，等于 `processor_p95`/`ingest_batch_p95` 这两个最该看的延迟指标一直不可用。
+   现在在 `metricsquery.Query` 里过滤 NaN/±Inf 点，整条都无效则丢弃该 series（附单测）。
+
+
+### 告警"变 stale"的坑（2026-12-08 实测）
+
+平台用 `ALERT_STALE_AFTER` 判"源静默"：来源超过该时长没上报，它名下所有活跃告警转 `stale`。
+本环境最初沿用 chart 默认 **5m**，而 Alertmanager 是按变化推送、平台路由 `repeat_interval` 是
+**4h** —— 结果每次推完 5 分钟，全部告警集体变 stale，控制台看着像没数据（实测 125 条全 stale）。
+
+修正：
+
+| 配置 | 值 | 说明 |
+|---|---|---|
+| `ALERT_STALE_AFTER`（ConfigMap `alert-platform-env`） | `5m` → **`6h`** | 必须显著大于 AM 的 repeat_interval |
+| AM 平台路由 `repeat_interval` | `4h` → **`15m`** | 定期刷新 last_seen，让告警保持 firing |
+
+⚠ 一个已踩的细节：**缩短 repeat_interval 不会让 AM 立刻重发已在 nflog 里排期的组**
+（nextFire 是发送时按当时的 repeat_interval 算的，改配置只影响之后的新组）。
+所以改完配置后，历史告警要等原 4h 排期到点才会重新上报；急着复位只能清 nflog（会连带静默状态，慎用）。
+
+
+
+### 幽灵告警清理（2026-12-08）
+
+降噪前窗口灌进来、且因 AM nflog 排期而长期停在 `stale` 的 122 条实例已清理
+（连带 120 个 incident、122 条 link、244 条 transition、1193 条 escalation）。
+删前备份：`/tmp/alert_backup_stale_*.sql.gz`（`pg_dump --data-only` 四个表）。
+保留 21 条 `resolved` 历史与 4 条真实 firing（KubeAPIErrorBudgetBurn / KubeCPUOvercommit /
+KubePodNotReady(default) / NodeDiskIOSaturation）。
+
+> 为什么不担心"AM 之后补发会缺数据"：Alertmanager 每次通知都会重算 firing 告警的 `endsAt`
+> （now+resolve_timeout），webhook body 每次不同 → 批次 id/transport id 不同 → 不会被 receipts 去重，
+> 补发时会重新建实例。
+
+
+### Prometheus 抓取：ServiceMonitor + RBAC（2026-12-08 补齐并验证）
+
+43 环境的两个 CRD 对象 + 命名空间授权：
+
+| 对象 | 作用 |
+|---|---|
+| `ServiceMonitor alert-platform-api`（monitoring） | 抓 `alert-platform-api` Service 的 `http`(:8080)/metrics |
+| `ServiceMonitor alert-platform-worker`（monitoring） | 抓 `alert-platform-worker-metrics` Service 的 `health`(:8081)/metrics |
+| `Role/RoleBinding prometheus-discovery`（alert-platform） | 允许 `monitoring/prometheus-k8s` list/watch 本命名空间的 services/endpoints/pods |
+
+清单：`50-servicemonitor.yaml`、`55-prometheus-rbac.yaml`。**缺 RBAC 时** operator 照样生成 job，
+但 Prometheus 发现不到 target，日志报
+`cannot list resource "services" … in the namespace "alert-platform"`——"配置里有 job" ≠ "抓得到"。
+
+> 覆盖修正：`worker-metrics` Service 原先只选 `component=worker`，**两个 worker-processor 副本的
+> /metrics 从来没被采集**（而 `consumer_lag`、`processor_*_total` 正是在它们身上）。现在 worker 与
+> processor 的 pod 模板统一打 `app.kubernetes.io/metrics: "true"`，Service 与 ServiceMonitor 都按这个
+> 标签选，5 个 target（2 api + 1 worker + 2 processor）全部 `up=1`。
+
+验证（2026-12-08 16:30）：
+
+```bash
+curl -sG http://10.60.226.43:30145/api/v1/query --data-urlencode 'query=up{namespace="alert-platform"}'
+# → 5 series, 全部 1
+curl -sG http://10.60.226.43:30145/api/v1/query --data-urlencode 'query=alert_platform_consumer_lag'
+# → {pod="alert-platform-worker-processor-…", topic="alert.events"} 0
+```
+
+⚠ `consumer_lag`/`processor_*` 只在**有事件流过**时才产生序列（消费者抓取时才上报 lag），
+所以空载时这些指标查不到是正常的，推一条事件即可复现。
+
+
+### 8) 通知渠道与升级阶梯（2026-12-08 打通并验证）
+
+平台侧通知链路：告警状态变化 → `notification_outbox` → worker notifier → 渠道（webhook/feishu/dingtalk）。
+没有任何渠道时，聚合得再好也没人收到；这里把一个默认 webhook 渠道接到了验证用 sink
+（`alert-platform/notify-sink`，代码见本机 `.dev/sink/`，仅作验证，未入库）。
+
+```bash
+# 两个开关都要开：api 侧是"创建渠道时的 SSRF 主机校验"，worker 侧是"发送时的拨号守卫"
+kubectl -n alert-platform patch configmap alert-platform-env --type=merge \
+  -p '{"data":{"ALERT_ALLOW_PRIVATE_CHANNELS":"true"}}'
+kubectl -n alert-platform rollout restart deploy/alert-platform-api deploy/alert-platform-worker
+
+curl -sS -X POST http://10.60.226.43:30707/channels/v1 \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name":"k3s43-notify-sink","type":"webhook",
+       "webhook_url":"http://notify-sink.alert-platform.svc.cluster.local:8080/hook","is_default":true}'
+```
+
+⚠ **踩坑**：只重启 worker 不够——创建渠道时 api 侧就会拒（`webhook_url host "…" is not allowed (SSRF, T-013)`），
+两个 Deployment 都得读新配置。`ALERT_ALLOW_PRIVATE_CHANNELS` 是 dev/内网专用，生产别开。
+
+验证：sink 收到的 webhook 载荷（webhook 类型转发完整 routing payload）：
+
+```json
+{"labels":{"rule":"摄入速率偏低","metric":"ingest_events_rate","threshold":"< 5"},
+ "message":"[alert-platform] firing 摄入速率偏低 severity=SEVERITY_WARNING … instance=… policy_version=0",
+ "severity":"SEVERITY_WARNING","alert_name":"摄入速率偏低","silenced_by":"","notification_type":"firing"}
+```
+
+`notification_outbox` 33 条全部 `sent`、attempts=1。要接真实目的地，把 `webhook_url` 换成
+飞书/钉钉机器人（`type` 改 `feishu`/`dingtalk`，会自动包 vendor envelope 并校验 `code/errcode`）。
+
+#### 顺带修的两个升级阶梯缺陷
+
+1. **只按"未确认"升级，不看告警是否还活着**：43 个 open incident 里 34 个的关联告警**全部 resolved**，
+   却一直按 5 分钟升级到 **stage 25**（603 条 escalation）。incident 不会随告警 resolve 自动关闭，
+   所以永远留在 open。修复：`EscalatableIncidents`/`EscalationPreview` 增加
+   "至少一条关联告警 `monitor_state <> 'resolved'`" 的 EXISTS 守卫。
+2. **阶梯没有上限**：给 `escalation.MaxStage = 5`，到顶后停止呼叫（incident 仍 open、仍进质量统计）。
+
+验证：修复后 6 分钟窗口 `escalated_with_active_alerts=9 / without=0`；再观察 4 分钟总量
+625→627 后持平；sink 上最后只见到 stage-2、stage-5 两条，之后安静。
+
+> 仍未做（产品决策）：incident 全量告警 resolved 后**自动关闭**（现在只停升级，状态仍 open）。
+
+
+### 9) incident 自动关闭（2026-12-08）
+
+告警 resolve 只改 `monitor_state`；escalation 守卫只让它"不再呼叫"。incident 自己没有出口，
+所以一直停在 `open`（43 环境曾积到 44 个 open，其中 34 个关联告警全部 resolved）。
+
+新增巡检 `incident-autoclose`（worker maintenance profile，单飞租约 `incident.autoclose`，每 30s）：
+
+```sql
+UPDATE incidents i SET status='closed', close_reason='auto_resolved', closed_at=now(), ...
+WHERE i.status IN ('open','acknowledged','mitigated')
+  AND EXISTS (SELECT 1 FROM incident_alerts ia WHERE ia.incident_id=i.id)          -- 无关联的异常不动
+  AND NOT EXISTS (... a.monitor_state <> 'resolved' ...)                            -- 全部已 resolved
+  AND COALESCE(max(a.last_transition_at), i.updated_at) < now() - grace             -- 稳定超过 grace
+```
+
+- grace 由 `ALERT_INCIDENT_AUTOCLOSE_AFTER` 控制，默认 `10m`，`<=0` 关闭功能；挡"刚 resolve 又复燃"的抖动
+- `close_reason='auto_resolved'` 与合并关闭的 `auto_merged` 区分
+- **不发通知**：告警 resolved 时已通知过，自动关闭只是收口
+
+实测：部署后 40s 内关闭 35 个 → `open 44 → 9`、`closed 37（auto_resolved 35 + auto_merged 2）`，
+剩 9 个正是仍有 firing 告警的（与升级守卫挑出的 9 个一致）。
+
+
+### 10) incident 自动关闭 + GET 过滤修复（2026-12-08 收尾）
+
+**自动关闭**（`feat/incident-autoclose`，提交 `8fad425`）：见上一节。实测 `open 44 → 9`、
+`closed 37（auto_resolved 35 + auto_merged 2）`。
+
+**GET 列表接口忽略查询参数**（`fix/http-get-filters`，提交 `2229a4e`）：
+IDL 里字段声明为 `(api.query)`，但 hz 生成的结构体只有 protobuf/json tag、**没有 hertz query tag**，
+`BindAndValidate` 不会填充 ⇒ `status`/`state`/`severity`/`page_size` 全被静默丢弃
+（`/incidents/v1?status=open` 返回 46 条而库里只有 9，首页"严重告警"恒等于总数）。
+
+修复：加 `queryStr/queryInt`（IDL 值优先、回退 `c.Query`），`ListIncidents` 与 `ListAlerts` 改用它。
+修复后实测：incidents `open 9 / closed 37`；alerts `活跃 11 / resolved 37 / WARNING 10 / CRITICAL 1`；
+`page_size=2` 正常分页。**以后新增 GET 列表接口必须显式读取 query 参数。**
+
+
+### 11) 控制台易用性迭代（2026-12-08）
+
+| 页面 | 改造 |
+|---|---|
+| 告警 | 来源改**下拉**（原来让运维填裸 UUID）、名称模糊查询、25 条/页分页 + 总数、自动刷新 10s |
+| Incident | 状态 tabs（全部/打开/已确认/已缓解/已关闭）、分页、ACK 带 toast 与失败原因、详情入口 |
+| 指标中心 | 自动刷新 15s、图表下新增 当前/峰值/均值/样本点数 |
+| 总览 | 每 30s 自动刷新（趋势 + 分布），标题上标注 |
+| 通用 | `toast()` 轻提示；`startRefresh/stopRefresh` 统一定时器并在路由切换时清理（否则后台页会一直轮询） |
+
+浏览器实机回归（f02860f-ui1）：告警 9 条且分页文案正确、名称搜 `Kube` 过滤到 3 条、
+自动刷新勾选后提示「已开启自动刷新（10s）」；Incident 5 个 tab、open 页 8 个 ACK、分页正常；
+指标页统计行 `当前 0.215 · 峰值 0.349 · 均值 0.148 · 样本 61 点`；总览 当前告警 9 / 严重 1 / open 8。
+
+> 分支 `feat/console-usability`（`e5f0317`）。纯前端改动，镜像重导即可生效（console 是 go:embed 静态资源）。
+
+
+### 12) 深挖：告警历史 episodes / 通知重发 / 审计过滤（2026-12-08）
+
+**后端**
+- `query.AlertFilter` 增加 `Fingerprint`；`state=all` 关闭状态过滤（详情页要看同一告警的历史）。
+- **名称搜索语义修正**：原实现是 `name LIKE 'x%'`（前缀），而控制台标的是"包含匹配"。
+  改成 `position(lower($n) in lower(name)) > 0` —— 真子串匹配，且没有 LIKE 元字符问题
+  （先试过 `ILIKE … ESCAPE '\\'` + 手写转义，三层转义极易写错，最后选了无通配符方案）。
+- `state` 白名单同步加 `all`（否则 400 `invalid state filter`）。
+
+**控制台**
+- 告警详情：新增「历史 episodes」表（同一 fingerprint 的所有出现，含 resolved），当前那条标"当前"。
+- 通知记录：状态下拉 + 条数(50/100/200) + 对 **failed** 任务「重发」；接口对已发送任务返回 404
+  `no failed notification with that id`，UI 会提示"只有 failed 任务可重发"。
+- 审计：条数(100/200/500) + 操作者/关键字即时过滤（在已拉取记录内过滤，页脚给 命中/总数）。
+- 静默：创建/撤销补 try/catch + toast（原先异常直接抛，页面无反馈）。
+
+实测（f02860f-deep3）：`state=all&fingerprint=<fp>` → 3 个 episode（firing+resolved）；
+名称搜 `odeSystem` 命中 2 条（子串匹配生效）；通知页 51 行、重发守卫 404；审计 17/17 → `rule` 8 条、
+`channel` 1 条、`ops-admin` 10 条（并修掉了把拼接字符串长度当条数的计数 bug）。

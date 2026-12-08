@@ -1,0 +1,122 @@
+# 消费面：
+#  - worker             ：WORKER_PROFILE=all（relay/notifier/escalation + singleton 维护循环，DB 租约单写）
+#  - worker-processor   ：WORKER_PROFILE=processor（只跑 Kafka 消费，按分区数横向扩）
+# 两套共用同一个 consumer group，并行度 = min(分区数, processor 副本数)。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: alert-platform-worker
+  namespace: alert-platform
+  labels:
+    app.kubernetes.io/name: alert-platform
+    app.kubernetes.io/component: worker
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: alert-platform
+      app.kubernetes.io/component: worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: alert-platform
+        app.kubernetes.io/component: worker
+        app.kubernetes.io/metrics: "true"   # Prometheus 抓取选择器（worker + processor 共用）
+    spec:
+      containers:
+        - name: worker
+          image: alert-platform:eb504cb
+          imagePullPolicy: Never
+          command: ["/usr/local/bin/alert-worker"]
+          envFrom:
+            - configMapRef: { name: alert-platform-env }
+          env:
+            - name: ALERT_PG_DSN
+              valueFrom:
+                secretKeyRef: { name: alert-pg, key: dsn }
+            - { name: WORKER_PROFILE, value: "all" }
+          ports:
+            - { name: health, containerPort: 8081 }
+          readinessProbe:
+            httpGet: { path: /readyz, port: health }
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            httpGet: { path: /livez, port: health }
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            failureThreshold: 3
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: "1", memory: 512Mi }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: alert-platform-worker-processor
+  namespace: alert-platform
+  labels:
+    app.kubernetes.io/name: alert-platform
+    app.kubernetes.io/component: worker-processor
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: alert-platform
+      app.kubernetes.io/component: worker-processor
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: alert-platform
+        app.kubernetes.io/component: worker-processor
+        app.kubernetes.io/metrics: "true"
+    spec:
+      containers:
+        - name: processor
+          image: alert-platform:eb504cb
+          imagePullPolicy: Never
+          command: ["/usr/local/bin/alert-worker"]
+          envFrom:
+            - configMapRef: { name: alert-platform-env }
+          env:
+            - name: ALERT_PG_DSN
+              valueFrom:
+                secretKeyRef: { name: alert-pg, key: dsn }
+            - { name: WORKER_PROFILE, value: "processor" }
+          ports:
+            - { name: health, containerPort: 8081 }
+          readinessProbe:
+            httpGet: { path: /readyz, port: health }
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            httpGet: { path: /livez, port: health }
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            failureThreshold: 3
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: "1", memory: 512Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: alert-platform-worker-metrics
+  namespace: alert-platform
+  labels:
+    app.kubernetes.io/name: alert-platform
+    app.kubernetes.io/component: worker
+    app.kubernetes.io/metrics: "true"
+spec:
+  type: ClusterIP
+  # worker 与 worker-processor 都暴露 :8081/metrics；用统一标签一起抓，
+  # 否则“只跑消费”的 processor 副本的指标永远收不到（consumer_lag 就在它们身上）。
+  selector:
+    app.kubernetes.io/name: alert-platform
+    app.kubernetes.io/metrics: "true"
+  ports:
+    - name: health
+      port: 8081
+      targetPort: health

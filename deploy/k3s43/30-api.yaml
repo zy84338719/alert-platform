@@ -1,0 +1,67 @@
+# 控制面 API + 控制台（NodePort 30707）。
+# 43 的办公网只能到「节点 IP + NodePort」，所以不用 Ingress。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: alert-platform-api
+  namespace: alert-platform
+  labels:
+    app.kubernetes.io/name: alert-platform
+    app.kubernetes.io/component: api
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: alert-platform
+      app.kubernetes.io/component: api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: alert-platform
+        app.kubernetes.io/component: api
+    spec:
+      containers:
+        - name: api
+          image: alert-platform:eb504cb-c1
+          imagePullPolicy: Never   # 离线镜像：只从节点 content store 取，绝不回源
+          command: ["/usr/local/bin/alert-api"]
+          envFrom:
+            - configMapRef: { name: alert-platform-env }
+          env:
+            - name: ALERT_PG_DSN
+              valueFrom:
+                secretKeyRef: { name: alert-pg, key: dsn }
+          ports:
+            - { name: http, containerPort: 8080 }
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            initialDelaySeconds: 3
+            periodSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            httpGet: { path: /livez, port: http }
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            failureThreshold: 3
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: "1", memory: 512Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: alert-platform-api
+  namespace: alert-platform
+  labels:
+    app.kubernetes.io/name: alert-platform
+    app.kubernetes.io/component: api
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: alert-platform
+    app.kubernetes.io/component: api
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      nodePort: 30707

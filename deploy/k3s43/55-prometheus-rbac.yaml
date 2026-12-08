@@ -1,0 +1,27 @@
+# Prometheus（monitoring/prometheus-k8s）需要能 list/watch 本命名空间的
+# Service/Endpoints/Pod 才能发现 ServiceMonitor 目标。集群里该 SA 只有部分
+# 命名空间的授权（发现范围实测只有 monitoring/kube-system/default/bianque…），
+# 少了这段，ServiceMonitor 会生成 job 但永远发现不到 target。
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: prometheus-discovery
+  namespace: alert-platform
+rules:
+  - apiGroups: [""]
+    resources: ["services", "endpoints", "pods"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: prometheus-discovery
+  namespace: alert-platform
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: prometheus-discovery
+subjects:
+  - kind: ServiceAccount
+    name: prometheus-k8s
+    namespace: monitoring

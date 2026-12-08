@@ -1,0 +1,33 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: alert-platform-api
+  namespace: monitoring
+  labels: { app.kubernetes.io/name: alert-platform }
+spec:
+  namespaceSelector: { matchNames: [alert-platform] }
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: alert-platform
+      app.kubernetes.io/component: api
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: alert-platform-worker
+  namespace: monitoring
+  labels: { app.kubernetes.io/name: alert-platform }
+spec:
+  namespaceSelector: { matchNames: [alert-platform] }
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: alert-platform
+      app.kubernetes.io/metrics: "true"
+  endpoints:
+    - port: health
+      path: /metrics
+      interval: 30s
