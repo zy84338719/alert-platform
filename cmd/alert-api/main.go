@@ -26,6 +26,7 @@ import (
 	"github.com/example/alert-platform/internal/application/metricsquery"
 	"github.com/example/alert-platform/internal/application/policymgmt"
 	"github.com/example/alert-platform/internal/application/policycheck"
+	"github.com/example/alert-platform/internal/application/rules"
 	"github.com/example/alert-platform/internal/application/policysim"
 	"github.com/example/alert-platform/internal/application/quality"
 	"github.com/example/alert-platform/internal/application/query"
@@ -103,6 +104,9 @@ func main() {
 	httpv1.SetIncidentSvc(incident.NewService(incidentStore))
 	httpv1.LinkStore = incidentStore
 	httpv1.SetAuthn(authn.NewService(authnStore))
+	// P13 治理/规则配置: platform-side metric rules (whitelisted metric +
+	// threshold). Evaluation runs in the worker; management lives here.
+	httpv1.SetRuleService(rules.NewService(postgres.NewRuleStore(pool)))
 	httpv1.SetAuditHook(func(ctx context.Context, tenantID, actor, operation, objectType, objectID string, details map[string]any) {
 		_ = authnStore.WriteAudit(ctx, postgres.AuditEntry{
 			TenantID: tenantID, ActorID: actor, Operation: operation,
@@ -142,6 +146,7 @@ func main() {
 		httpv1.SetOpsStore(postgres.NewStore(pool))
 		httpv1.SetEdgeAPIKey(cfg.EdgeAPIKey)
 		httpv1.RegisterPlatformAPI(h)
+		httpv1.RegisterRules(h)
 		// P9-CH-01: PG window + optional ClickHouse archive.
 		console.Register(h)
 	}
