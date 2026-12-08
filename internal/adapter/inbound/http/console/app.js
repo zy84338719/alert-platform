@@ -5,6 +5,210 @@
 
 const state = { token: sessionStorage.getItem("ap_token") || "", who: null };
 
+// ============================================================ shell plumbing
+// Enterprise-console concerns live here once, instead of in every view: theme,
+// page metadata, loading/empty/error primitives, table enhancement, toasts,
+// confirm dialogs and the command palette. Views stay "render HTML from data".
+
+const META = {
+  home: ["总览", "平台运行概况、趋势与告警分布"],
+  alerts: ["告警", "监控实例列表，可按状态/等级/来源/名称过滤"],
+  alertDetail: ["告警详情", "单条告警的时间线与历史 episodes"],
+  incidents: ["Incident", "关联后的故障对象与处置状态"],
+  incidentDetail: ["Incident 详情", "关联告警与升级记录"],
+  silences: ["静默", "按 matcher 抑制通知投递"],
+  routes: ["路由", "matcher → 渠道 的投递策略（版本化）"],
+  rules: ["规则", "白名单指标 + 阈值 + 持续时间"],
+  channels: ["渠道", "webhook / 飞书 / 钉钉 投递端点"],
+  notifications: ["通知记录", "投递任务与失败重发"],
+  edges: ["集群健康", "来源健康与 edge 上报水位"],
+  metrics: ["指标中心", "白名单指标的查询与趋势"],
+  governance: ["策略版本", "路由/静默/渠道的版本历史与 diff"],
+  simulate: ["策略模拟", "用当前策略回放历史事件（零副作用）"],
+  rollouts: ["灰度发布", "shadow → partial → full"],
+  quality: ["质量", "告警质量指标与重算"],
+  audit: ["审计", "写操作审计流水"],
+  system: ["系统", "租户 / 来源 / edge 只读视图"],
+};
+
+function cssVar(name, fallback) {
+  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return v || fallback;
+}
+
+// ---------------------------------------------------------------- theme
+function currentTheme() { return document.documentElement.getAttribute("data-theme") || "light"; }
+function applyTheme(t, rerender) {
+  document.documentElement.setAttribute("data-theme", t);
+  try { localStorage.setItem("ap_theme", t); } catch (e) { /* private mode */ }
+  const btn = document.getElementById("theme-toggle");
+  if (btn) btn.setAttribute("aria-pressed", t === "dark" ? "true" : "false");
+  // SVG charts bake colours in at draw time, so redraw once on theme change.
+  if (rerender !== false && state.token) route();
+}
+function toggleTheme() { applyTheme(currentTheme() === "dark" ? "light" : "dark"); }
+
+// ---------------------------------------------------------------- primitives
+function skeletonHTML(rows) {
+  let s = '<div class="card" aria-hidden="true">';
+  const widths = ["w80", "w60", "w80", "w40"];
+  for (let i = 0; i < (rows || 3); i++) {
+    s += '<div class="skeleton sk-row ' + widths[i % widths.length] + '"></div>';
+  }
+  return s + "</div>";
+}
+
+function emptyHTML(title, hint) {
+  return '<div class="empty"><svg aria-hidden="true"><use href="#i-inbox"/></svg>' +
+    '<div class="empty-title">' + esc(title) + "</div>" +
+    (hint ? '<div class="small">' + esc(hint) + "</div>" : "") + "</div>";
+}
+
+function errorHTML(msg) {
+  return '<div class="banner" role="alert"><span class="grow">' + esc(msg) +
+    '</span><button type="button" data-retry="1" class="ghost">重试</button></div>';
+}
+
+// ---------------------------------------------------------------- time
+function relFrom(ms) {
+  const diff = Math.max(0, Date.now() - ms);
+  const m = Math.floor(diff / 60000);
+  if (m < 1) return "刚刚";
+  if (m < 60) return m + " 分钟前";
+  const h = Math.floor(m / 60);
+  if (h < 24) return h + " 小时前";
+  const d = Math.floor(h / 24);
+  if (d < 30) return d + " 天前";
+  return new Date(ms).toLocaleDateString();
+}
+
+// Timestamps as <time>: relative text for scanning, absolute on hover, and a
+// machine-readable datetime attribute (screen readers get the same title).
+function tsHTML(o) {
+  const ms = o && o.seconds ? o.seconds * 1000 : null;
+  if (!ms) return "—";
+  const iso = new Date(ms).toISOString();
+  return '<time datetime="' + iso + '" title="' + esc(new Date(ms).toLocaleString()) + '">' +
+    esc(relFrom(ms)) + "</time>";
+}
+
+// ---------------------------------------------------------------- clipboard
+async function copyText(text) {
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+    } else {
+      const ta = document.createElement("textarea");
+      ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove();
+    }
+    toast("已复制到剪贴板");
+  } catch (e) {
+    toast("复制失败：" + e.message, true);
+  }
+}
+
+// ---------------------------------------------------------------- confirm
+// Replaces window.confirm(): focus is moved into the dialog, Escape cancels and
+// the previous focus is restored — window.confirm cannot do any of that.
+function confirmDialog(opts) {
+  const o = opts || {};
+  return new Promise((resolve) => {
+    const prev = document.activeElement;
+    const bd = document.createElement("div");
+    bd.className = "backdrop";
+    bd.innerHTML = '<div class="modal" role="dialog" aria-modal="true" aria-labelledby="dlg-title">' +
+      '<h3 id="dlg-title"></h3><p></p><div class="modal-actions">' +
+      '<button type="button" class="ghost" data-no>取消</button>' +
+      '<button type="button" data-yes></button></div></div>';
+    bd.querySelector("h3").textContent = o.title || "确认操作";
+    bd.querySelector("p").textContent = o.body || "";
+    const yes = bd.querySelector("[data-yes]");
+    yes.textContent = o.confirmText || "确认";
+    yes.className = o.danger === false ? "primary" : "danger";
+    const close = (v) => {
+      document.removeEventListener("keydown", onKey, true);
+      bd.remove();
+      if (prev && prev.focus) { try { prev.focus(); } catch (e) { /* detached */ } }
+      resolve(v);
+    };
+    const onKey = (e) => {
+      if (e.key === "Escape") { e.preventDefault(); close(false); }
+      if (e.key === "Enter" && document.activeElement === yes) { e.preventDefault(); close(true); }
+    };
+    bd.querySelector("[data-no]").onclick = () => close(false);
+    yes.onclick = () => close(true);
+    bd.onclick = (e) => { if (e.target === bd) close(false); };
+    document.addEventListener("keydown", onKey, true);
+    document.body.appendChild(bd);
+    yes.focus();
+  });
+}
+
+// ---------------------------------------------------------------- enhance
+// One post-render pass gives every table sticky headers, wrapped scrolling,
+// column scopes and copy buttons for opaque ids — without touching 16 views.
+function enhance(root) {
+  if (!root) return;
+  root.querySelectorAll("table").forEach((t) => {
+    if (!t.closest(".table-wrap")) {
+      const w = document.createElement("div");
+      w.className = "table-wrap";
+      t.parentNode.insertBefore(w, t);
+      w.appendChild(t);
+    }
+    t.querySelectorAll("th").forEach((th) => { if (!th.hasAttribute("scope")) th.setAttribute("scope", "col"); });
+  });
+
+  root.querySelectorAll("td code").forEach((c) => {
+    if (c.dataset.copyReady) return;
+    const txt = (c.textContent || "").trim().replace(/…$/, "");
+    if (txt.length < 8) return;
+    if (!/^[0-9a-zA-Z_-]+$/.test(txt)) return;
+    if (!/[0-9]/.test(txt)) return;
+    c.dataset.copyReady = "1";
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "copy"; b.title = "复制完整值"; b.setAttribute("aria-label", "复制 " + txt);
+    b.innerHTML = '<svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
+    b.onclick = (ev) => { ev.preventDefault(); ev.stopPropagation(); copyText(txt); };
+    c.parentNode.insertBefore(b, c.nextSibling);
+  });
+
+  root.querySelectorAll("p.muted, span.muted, div.muted").forEach((el) => {
+    if (el.children.length) return;
+    const t = (el.textContent || "").trim();
+    if (t === "加载中…" || t === "查询中…" || t === "回放中…") {
+      el.innerHTML = '<span class="skeleton sk-row w80" style="display:block"></span>' +
+        '<span class="skeleton sk-row w60" style="display:block"></span>';
+    }
+  });
+
+  root.querySelectorAll("button[data-retry]").forEach((b) => {
+    if (b.dataset.wired) return;
+    b.dataset.wired = "1";
+    b.onclick = () => route();
+  });
+}
+
+function watchView() {
+  const v = document.getElementById("view");
+  if (!v) return;
+  let queued = false;
+  const obs = new MutationObserver(() => {
+    if (queued) return;
+    queued = true;
+    Promise.resolve().then(() => {
+      queued = false;
+      obs.disconnect();
+      enhance(v);
+      obs.observe(v, { childList: true, subtree: true, characterData: true });
+    });
+  });
+  enhance(v);
+  obs.observe(v, { childList: true, subtree: true, characterData: true });
+}
+
+
 async function api(method, path, body) {
   const res = await fetch(path, {
     method,
@@ -22,12 +226,20 @@ async function api(method, path, body) {
 }
 
 // wire format note (docs/07): Timestamps travel as {seconds, nanos} objects.
-function ts(o) { return o && o.seconds ? new Date(o.seconds * 1000).toLocaleString() : "—"; }
+// Sortable, unambiguous fixed-width local time (locale string varies per OS
+// and its "2026/12/8 下午1:04:38" form is hard to scan in a dense table).
+function ts(o) {
+  if (!o || !o.seconds) return "—";
+  const d = new Date(o.seconds * 1000);
+  const pad = (n) => (n < 10 ? "0" + n : String(n));
+  return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) +
+    " " + pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds());
+}
 
 function setWho(who) {
   state.who = who;
   const el = document.getElementById("whoami");
-  if (who) { el.textContent = `${who.actor_id} · ${who.role}`; sessionStorage.setItem("ap_token", state.token); }
+  if (who) { el.textContent = who.role ? who.actor_id + " · " + who.role : who.actor_id; sessionStorage.setItem("ap_token", state.token); }
   else { el.textContent = ""; sessionStorage.removeItem("ap_token"); }
 }
 
@@ -36,7 +248,7 @@ async function whoami() {
   try {
     // probes: any authed read both proves the token and yields nothing sensitive
     await api("GET", "/alerts/v1?page_size=1");
-    setWho({ actor_id: "已登录", role: "ok" });
+    setWho({ actor_id: "已登录", role: "" });
   } catch { setWho(null); }
 }
 
@@ -115,9 +327,13 @@ function sparkSvg(res) {
   const y = (v) => H - P - ((v - minY) / (maxY - minY || 1)) * (H - 2 * P);
   const line = pts.map((p) => x(p.timestamp).toFixed(1) + "," + y(p.value).toFixed(1)).join(" ");
   const last = pts[pts.length - 1].value;
-  return '<div style="font-size:20px;margin:4px 0">' + esc(last.toFixed(3)) + "</div>" +
-    '<svg viewBox="0 0 ' + W + " " + H + '" style="width:100%;height:auto">' +
-    '<polyline fill="none" stroke="#2563eb" stroke-width="1.6" points="' + line + '"/></svg>';
+  // Colours come from CSS custom properties so the sparkline follows the theme
+  // instead of staying hardcoded blue on a dark background.
+  return '<div class="kpi-value" style="font-size:20px">' + esc(last.toFixed(3)) + "</div>" +
+    '<div class="chart"><svg viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="' +
+    esc((res.metric || "趋势") + " 最新 " + last.toFixed(3)) + '">' +
+    '<line class="axis" x1="' + P + '" y1="' + (H - P) + '" x2="' + (W - P) + '" y2="' + (H - P) + '"/>' +
+    '<polyline class="line" points="' + line + '"/></svg></div>';
 }
 
 async function loadHomeDist() {
@@ -145,9 +361,9 @@ async function loadHomeDist() {
 }
 
 function card(title, value, hint) {
-  return '<div class="card"><b>' + esc(title) + '</b>' +
-    '<div style="font-size:28px;margin:6px 0">' + esc(String(value)) + "</div>" +
-    '<span class="muted">' + esc(hint) + "</span></div>";
+  return '<div class="card"><div class="card-sub">' + esc(title) + "</div>" +
+    '<div class="kpi-value">' + esc(String(value)) + "</div>" +
+    '<div class="card-sub">' + esc(hint) + "</div></div>";
 }
 
 function fmtBytes(n) {
@@ -288,6 +504,7 @@ views.alerts = {
       '<option>SEVERITY_WARNING</option><option>SEVERITY_INFO</option></select></label>' +
       '<label>来源<select name="source_id"><option value="">全部</option>' + srcOpts + "</select></label>" +
       '<label>名称<input name="name" placeholder="包含匹配" style="width:140px"></label>' +
+      '<label>每页<select name="page_size"><option>25</option><option>50</option><option>100</option></select></label>' +
       '<button class="primary">查询</button>' +
       '<label style="flex-direction:row;align-items:center;gap:4px">' +
       '<input type="checkbox" id="autoref"> 自动刷新 10s</label>' +
@@ -300,7 +517,7 @@ views.alerts = {
     const load = async () => {
       const form = document.getElementById("f");
       const q = Object.fromEntries(new FormData(form));
-      q.page_size = "25";
+      q.page_size = q.page_size || "25";
       q.page_token = tokens[page] || "";
       const params = new URLSearchParams(Object.entries(q).filter((kv) => kv[1]));
       const box = document.getElementById("alist");
@@ -314,12 +531,15 @@ views.alerts = {
         "<td>" + esc(a.cluster_id || "") + " / " + esc(a.entity_type || "") + ":" + esc(a.entity_uid || "") + "</td>" +
         "<td>" + ts(a.last_observed_at) + "</td>" +
         '<td><a href="#/alerts/' + esc(a.instance_id) + '">详情</a></td></tr>').join("");
+      const total = Number(d.total_estimate || list.length) || 0;
+      const pageSize = Number(q.page_size) || 25;
+      const pages = Math.max(1, Math.ceil(total / pageSize));
       box.innerHTML =
         "<table><tr><th>告警</th><th>状态</th><th>等级</th><th>集群/对象</th><th>最近观察</th><th></th></tr>" +
-        (rows || '<tr><td colspan="6" class="muted">无匹配告警。</td></tr>') + "</table>" +
+        (rows || '<tr><td colspan="6">' + emptyHTML("没有匹配的告警", "调整过滤条件，或确认来源是否还在上报") + "</td></tr>") + "</table>" +
         '<div class="pager"><button id="prev"' + (page === 0 ? " disabled" : "") + ">上一页</button>" +
         '<button id="next"' + (d.next_page_token ? "" : " disabled") + ">下一页</button>" +
-        '<span class="muted">共 ' + esc(String(d.total_estimate || list.length)) + " 条 · 第 " + (page + 1) + " 页</span></div>";
+        '<span class="grow"></span><span>共 ' + esc(String(total)) + " 条 · 第 " + (page + 1) + " / " + pages + " 页</span></div>";
       document.getElementById("prev").onclick = () => { if (page > 0) { page--; load(); } };
       document.getElementById("next").onclick = () => { if (tokens[page + 1]) { page++; load(); } };
     };
@@ -431,7 +651,7 @@ views.incidents = {
       }).join("");
       document.getElementById("ilist").innerHTML =
         "<table><tr><th>Incident</th><th>标题</th><th>处置状态</th><th>版本</th><th>操作</th></tr>" +
-        (rows || '<tr><td colspan="5" class="muted">无 Incident。</td></tr>') + "</table>" +
+        (rows || '<tr><td colspan="5">' + emptyHTML("没有 Incident", "关联规则会把同一对象的多条告警合并成一个 Incident") + "</td></tr>") + "</table>" +
         '<div class="pager"><button id="iprev"' + (page === 0 ? " disabled" : "") + ">上一页</button>" +
         '<button id="inext"' + (d.next_page_token ? "" : " disabled") + ">下一页</button>" +
         '<span class="muted">第 ' + (page + 1) + " 页</span></div>" +
@@ -476,7 +696,7 @@ window.ack = async function (incidentId, version) {
       incident_id: incidentId, idempotency_key: key, expected_version: version,
     });
     route();
-  } catch (e) { alert("ACK 失败：" + e.message + "（版本冲突会返回 409）"); }
+  } catch (e) { toast("ACK 失败：" + e.message + "（版本冲突会返回 409）", true); }
 };
 
 views.incidentDetail = {
@@ -506,7 +726,7 @@ views.incidentDetail = {
           await api("POST", "/incidents/v1/" + btn.dataset.incident + "/unlink/" + btn.dataset.instance, {});
           location.hash = "#/incidents/" + btn.dataset.incident;
           route();
-        } catch (e) { alert("解除失败：" + e.message); }
+        } catch (e) { toast("解除失败：" + e.message, true); }
       };
     });
   },
@@ -517,7 +737,7 @@ window.unlink = async function (incidentId, instanceId) {
     await api("POST", "/incidents/v1/" + incidentId + "/unlink/" + instanceId, {});
     location.hash = "#/incidents/" + incidentId;
     route();
-  } catch (e) { alert("解除失败：" + e.message); }
+  } catch (e) { toast("解除失败：" + e.message, true); }
 };
 
 views.silences = {
@@ -632,7 +852,7 @@ views.routes = {
 window.toggleRoute = async function (id, version) {
   try {
     await api("POST", `/policies/v1/routes/${id}/set-enabled`, { policy_id: id, enabled: false, expected_version: version });
-  } catch (e) { alert("停用失败：" + e.message + "（expected_version 冲突 → 409）"); }
+  } catch (e) { toast("停用失败：" + e.message + "（expected_version 冲突 → 409）", true); }
   route();
 };
 
@@ -665,7 +885,7 @@ views.channels = {
       try {
         await api("POST", "/channels/v1", Object.fromEntries(f));
         route();
-      } catch (err) { alert("创建失败：" + err.message); }
+      } catch (err) { toast("创建失败：" + err.message, true); }
     };
   },
 };
@@ -790,7 +1010,10 @@ function drawMetricChart(box, res) {
   if (maxY === minY) maxY = minY + 1;
   const x = (v) => P + ((v - minX) / (maxX - minX || 1)) * (W - 2 * P);
   const y = (v) => H - P - ((v - minY) / (maxY - minY)) * (H - 2 * P);
-  const colors = ["#4f8cff", "#ff6b6b", "#2ecc71", "#f1c40f", "#9b59b6"];
+  const colors = [
+    cssVar("--accent", "#2563eb"), cssVar("--bad", "#dc2626"), cssVar("--ok", "#16a34a"),
+    cssVar("--warn", "#b54708"), "#7c3aed",
+  ];
   const paths = series.map((s, i) => {
     const line = (s.points || []).map((p) => `${x(p.timestamp).toFixed(1)},${y(p.value).toFixed(1)}`).join(" ");
     return `<polyline fill="none" stroke="${colors[i % colors.length]}" stroke-width="1.6" points="${line}"/>`;
@@ -813,14 +1036,20 @@ function drawMetricChart(box, res) {
       Math.max.apply(null, vals).toFixed(3) + "</b> · 均值 <b>" +
       (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(3) + "</b> · 样本 " + vals.length + " 点</div>"
     : "";
+  const gridY = [0.25, 0.5, 0.75].map((f) => {
+    const gy = P + f * (H - 2 * P);
+    return '<line class="grid-line" x1="' + P + '" y1="' + gy.toFixed(1) + '" x2="' + (W - P) + '" y2="' + gy.toFixed(1) + '"/>';
+  }).join("");
+  const aria = res.metric + " 折线图，" + series.length + " 条序列，" + tFrom + " 至 " + tTo;
   box.innerHTML = `<div class="card"><b>${esc(res.metric)}</b> <span class="muted">${esc(res.unit || "")}</span>
-    <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto">
-      <line x1="${P}" y1="${H - P}" x2="${W - P}" y2="${H - P}" stroke="#444" stroke-width="1"/>
-      <line x1="${P}" y1="${P}" x2="${P}" y2="${H - P}" stroke="#444" stroke-width="1"/>
-      <text x="${P - 4}" y="${P + 10}" fill="#888" font-size="11" text-anchor="end">${yTop}</text>
-      <text x="${P - 4}" y="${H - P}" fill="#888" font-size="11" text-anchor="end">${yBottom}</text>
+    <div class="chart mt"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(aria)}">
+      ${gridY}
+      <line class="axis" x1="${P}" y1="${H - P}" x2="${W - P}" y2="${H - P}"/>
+      <line class="axis" x1="${P}" y1="${P}" x2="${P}" y2="${H - P}"/>
+      <text x="${P - 4}" y="${P + 10}" text-anchor="end">${yTop}</text>
+      <text x="${P - 4}" y="${H - P}" text-anchor="end">${yBottom}</text>
       ${paths}
-    </svg>
+    </svg></div>
     <div class="muted">${esc(tFrom)} → ${esc(tTo)} · step ${esc(String(res.step_seconds))}s</div>
     ${stat}
     <div class="mt">${legend}</div></div>`;
@@ -947,7 +1176,7 @@ views.rollouts = {
           clusters, sources, percent: Number(f.get("percent")),
         });
         route();
-      } catch (err) { alert("保存失败：" + err.message); }
+      } catch (err) { toast("保存失败：" + err.message, true); }
     };
   },
 };
@@ -964,12 +1193,15 @@ window.rlPreview = async function (id) {
   } catch (e) { out.innerHTML = '<p class="error">预览失败：' + esc(e.message) + "</p>"; }
 };
 window.rlSet = async function (id, stage) {
-  try { await api("POST", "/policies/v1/rollouts", { policy_id: id, stage: stage, percent: 0 }); } catch (e) { alert("回滚失败：" + e.message); }
+  try { await api("POST", "/policies/v1/rollouts", { policy_id: id, stage: stage, percent: 0 }); } catch (e) { toast("回滚失败：" + e.message, true); }
   route();
 };
 window.rlClear = async function (id) {
-  if (!confirm("转正将移除灰度门，路由对全部流量生效。继续？")) return;
-  try { await api("DELETE", "/policies/v1/rollouts/" + id); } catch (e) { alert("转正失败：" + e.message); }
+  const okPromote = await confirmDialog({
+    title: "转正灰度", body: "转正将移除灰度门，路由对全部流量立即生效。", confirmText: "转正",
+  });
+  if (!okPromote) return;
+  try { await api("DELETE", "/policies/v1/rollouts/" + id); } catch (e) { toast("转正失败：" + e.message, true); }
   route();
 };
 
@@ -1010,7 +1242,7 @@ window.qualityRollup = async function () {
   try {
     await api("POST", "/policies/v1/quality/rollup");
     route();
-  } catch (e) { alert("重算失败：" + e.message); }
+  } catch (e) { toast("重算失败：" + e.message, true); }
 };
 
 // ---------------------------------------------------- usability helpers
@@ -1019,16 +1251,35 @@ let toastTimer = null;
 
 // One auto-refresh timer per view: leaving the view (route) must clear it, or
 // a background page keeps polling the API forever.
+// Auto-refresh state is visible in the topbar: operators need to know whether
+// what they see is live or a frozen snapshot, and when it was last refreshed.
+function refreshText(txt, on) {
+  const el = document.getElementById("refresh-text");
+  const pulse = document.getElementById("pulse");
+  if (el) el.textContent = txt;
+  if (pulse) pulse.classList.toggle("on", !!on);
+}
+function stampRefresh() {
+  const d = new Date();
+  const pad = (n) => (n < 10 ? "0" + n : String(n));
+  refreshText("更新于 " + pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds()), !!refreshTimer);
+}
 function stopRefresh() {
   if (refreshTimer) { clearInterval(refreshTimer); refreshTimer = null; }
   const cb = document.getElementById("autoref");
   if (cb) cb.checked = false;
+  refreshText("手动刷新", false);
 }
 function startRefresh(fn, seconds) {
   stopRefresh();
-  refreshTimer = setInterval(() => { if (!document.hidden) { fn(); } }, seconds * 1000);
+  refreshTimer = setInterval(() => {
+    if (document.hidden) return;
+    Promise.resolve(fn()).then(stampRefresh, () => refreshText("刷新失败", true));
+  }, seconds * 1000);
   const cb = document.getElementById("autoref");
   if (cb) cb.checked = true;
+  refreshText("自动 " + seconds + "s", true);
+  stampRefresh();
 }
 function isAutoOn() {
   const cb = document.getElementById("autoref");
@@ -1037,21 +1288,29 @@ function isAutoOn() {
 
 // Transient status line for actions (ACK / 启停 / 创建), so a failed write is not
 // silently swallowed and a successful one does not need a full page reload.
+// Stacked + dismissible: a burst of batch actions must not overwrite its own
+// error with the next success message.
+const MAX_TOASTS = 4;
 function toast(msg, isErr) {
-  let el = document.getElementById("toast");
-  if (!el) {
-    el = document.createElement("div");
-    el.id = "toast";
-    document.body.appendChild(el);
-  }
-  el.textContent = msg;
+  const box = document.getElementById("toasts");
+  if (!box) return;
+  const el = document.createElement("div");
   el.className = "toast" + (isErr ? " err" : "");
-  el.style.opacity = "1";
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { el.style.opacity = "0"; }, 2800);
+  el.setAttribute("role", isErr ? "alert" : "status");
+  el.innerHTML = '<div class="toast-body"></div><button type="button" class="toast-x" aria-label="关闭">✕</button>';
+  el.querySelector(".toast-body").textContent = msg;
+  const kill = () => { clearTimeout(el._timer); el.remove(); };
+  el.querySelector(".toast-x").onclick = kill;
+  box.appendChild(el);
+  while (box.children.length > MAX_TOASTS) box.firstElementChild.remove();
+  el._timer = setTimeout(kill, isErr ? 6000 : 3200);
 }
 
 // ---------------------------------------------------------------- router
+// Every navigation bumps a sequence number: a slow response from a page the
+// operator already left must not paint over the page they are on now.
+let renderSeq = 0;
+
 function route() {
   stopRefresh();
   const hash = location.hash || "#/";
@@ -1060,16 +1319,35 @@ function route() {
   if (viewName === "incidents" && parts[1]) viewName = "incidentDetail";
   if (viewName === "alerts" && parts[1]) viewName = "alertDetail";
   const view = views[viewName] || views.home;
-  document.querySelectorAll("#nav a").forEach((a) =>
-    a.classList.toggle("active", a.dataset.view === (parts[0] || "home")));
+  const meta = META[viewName] || META.home;
+  const navKey = parts[0] || "home";
+
+  document.querySelectorAll("#nav a").forEach((a) => {
+    const on = a.dataset.view === navKey;
+    a.classList.toggle("active", on);
+    if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+  });
+  document.title = meta[0] + " · alert-platform";
+  const t = document.getElementById("page-title");
+  if (t) t.textContent = meta[0];
+  const d = document.getElementById("page-desc");
+  if (d) d.textContent = meta[1] || "";
+  closeDrawer();
+
   const main = document.getElementById("view");
   if (!state.token) {
-    main.innerHTML = '<p class="error">请先登录（右上角输入平台令牌）。</p>';
+    main.innerHTML = '<div class="card"><b>需要登录</b><p class="muted">在右上角填入平台令牌（48 位十六进制），' +
+      '可用 <code>kubectl -n alert-platform get secret alert-console-token -o jsonpath=\'{.data.token}\' | base64 -d</code> 获取。</p></div>';
     return;
   }
+  const seq = ++renderSeq;
+  main.innerHTML = skeletonHTML(4);
+  enhance(main);
   view.render(main, parts[1]).catch((e) => {
-    main.innerHTML = `<p class="error">加载失败：${esc(e.message)}</p>`;
+    if (seq !== renderSeq) return;
+    main.innerHTML = '<div class="card">' + errorHTML("加载失败：" + e.message) + "</div>";
   });
+  if (viewName !== "home") window.scrollTo({ top: 0 });
 }
 
 // The token input is type=password, so a paste that never landed looks exactly
@@ -1099,7 +1377,7 @@ document.getElementById("login").onsubmit = async (e) => {
   state.token = raw;
   try {
     await api("GET", "/alerts/v1?page_size=1");
-    setWho({ actor_id: "已登录", role: "ok" });
+    setWho({ actor_id: "已登录", role: "" });
     loginError("");
     route();
   } catch (err) {
@@ -1199,19 +1477,141 @@ async function loadRules() {
       try {
         await api("PATCH", "/rules/v1/" + b.dataset.toggle, { enabled: b.dataset.on === "1" });
         await loadRules();
-      } catch (e) { alert("操作失败：" + e.message); }
+      } catch (e) { toast("操作失败：" + e.message, true); }
     };
   });
   box.querySelectorAll("button[data-del]").forEach((b) => {
     b.onclick = async () => {
-      if (!confirm("删除该规则？")) return;
+      const okDel = await confirmDialog({
+        title: "删除规则", body: "删除后该规则立即停止评估，并为其当前告警补发一条 RESOLVED。", confirmText: "删除",
+      });
+      if (!okDel) return;
       try {
         await api("DELETE", "/rules/v1/" + b.dataset.del);
         await loadRules();
-      } catch (e) { alert("删除失败：" + e.message); }
+      } catch (e) { toast("删除失败：" + e.message, true); }
     };
   });
 }
 
+// ------------------------------------------------- command palette / drawer
+// 16 destinations in a flat nav is a lot to scan; Cmd/Ctrl+K turns navigation
+// into typing, which is how SREs actually move around during an incident.
+let paletteItems = [];
+let paletteIdx = 0;
+
+function paletteData() {
+  return Array.from(document.querySelectorAll("#nav a")).map((a) => ({
+    view: a.dataset.view || "home",
+    label: (a.textContent || "").trim(),
+    group: (a.closest(".nav-group") && a.closest(".nav-group").querySelector(".nav-label")
+      ? a.closest(".nav-group").querySelector(".nav-label").textContent : "").trim(),
+  }));
+}
+
+function renderPalette(q) {
+  const list = document.getElementById("palette-list");
+  if (!list) return;
+  const needle = (q || "").trim().toLowerCase();
+  paletteItems = paletteData().filter((it) => !needle ||
+    it.label.toLowerCase().indexOf(needle) >= 0 ||
+    it.group.toLowerCase().indexOf(needle) >= 0 ||
+    it.view.indexOf(needle) >= 0);
+  if (!paletteItems.length) {
+    list.innerHTML = '<div class="palette-item"><span class="muted">没有匹配的页面</span></div>';
+    return;
+  }
+  if (paletteIdx >= paletteItems.length) paletteIdx = 0;
+  list.innerHTML = paletteItems.map((it, i) =>
+    '<div class="palette-item" role="option" data-i="' + i + '" aria-selected="' + (i === paletteIdx) + '">' +
+    "<span>" + esc(it.label) + '</span><span class="grp">' + esc(it.group) + "</span></div>").join("");
+  list.querySelectorAll(".palette-item[data-i]").forEach((el) => {
+    el.onclick = () => choosePalette(Number(el.dataset.i));
+  });
+}
+
+function choosePalette(i) {
+  const it = paletteItems[i];
+  if (!it) return;
+  closePalette();
+  location.hash = it.view === "home" ? "#/" : "#/" + it.view;
+}
+
+function openPalette() {
+  const box = document.getElementById("palette");
+  if (!box) return;
+  box.hidden = false;
+  paletteIdx = 0;
+  const inp = document.getElementById("palette-input");
+  if (inp) { inp.value = ""; renderPalette(""); inp.focus(); }
+}
+
+function closePalette() {
+  const box = document.getElementById("palette");
+  if (box) box.hidden = true;
+}
+
+function toggleDrawer(force) {
+  const app = document.getElementById("app");
+  const btn = document.getElementById("drawer-btn");
+  if (!app) return;
+  const open = typeof force === "boolean" ? force : !app.classList.contains("drawer-open");
+  app.classList.toggle("drawer-open", open);
+  if (btn) btn.setAttribute("aria-expanded", open ? "true" : "false");
+}
+function closeDrawer() { toggleDrawer(false); }
+
+document.addEventListener("keydown", (e) => {
+  const key = e.key;
+  const box = document.getElementById("palette");
+  const paletteOpen = !!(box && !box.hidden);
+  if ((e.metaKey || e.ctrlKey) && (key === "k" || key === "K")) {
+    e.preventDefault();
+    if (paletteOpen) closePalette(); else openPalette();
+    return;
+  }
+  if (key === "Escape") {
+    if (paletteOpen) { e.preventDefault(); closePalette(); return; }
+    const app = document.getElementById("app");
+    if (app && app.classList.contains("drawer-open")) { e.preventDefault(); closeDrawer(); }
+    return;
+  }
+  if (paletteOpen) {
+    if (key === "ArrowDown") { e.preventDefault(); paletteIdx = Math.min(paletteIdx + 1, paletteItems.length - 1); renderPalette(document.getElementById("palette-input").value); }
+    if (key === "ArrowUp") { e.preventDefault(); paletteIdx = Math.max(0, paletteIdx - 1); renderPalette(document.getElementById("palette-input").value); }
+    if (key === "Enter") { e.preventDefault(); choosePalette(paletteIdx); }
+    return;
+  }
+  // "/" focuses the first filter control of the current page (list pages).
+  if (key === "/" && !/^(input|textarea|select)$/i.test((document.activeElement && document.activeElement.tagName) || "")) {
+    const f = document.querySelector("#view input, #view select");
+    if (f) { e.preventDefault(); f.focus(); }
+  }
+}, true);
+
+// ---------------------------------------------------------------- boot
+function boot() {
+  const tt = document.getElementById("theme-toggle");
+  if (tt) {
+    tt.onclick = toggleTheme;
+    tt.setAttribute("aria-pressed", currentTheme() === "dark" ? "true" : "false");
+  }
+  const pb = document.getElementById("palette-btn");
+  if (pb) pb.onclick = openPalette;
+  const db = document.getElementById("drawer-btn");
+  if (db) db.onclick = () => toggleDrawer();
+  const pin = document.getElementById("palette-input");
+  if (pin) pin.oninput = (e) => renderPalette(e.target.value);
+  watchView();
+  // /version is unauthenticated: show the running build in the sidebar footer so
+  // "is this the build I deployed?" needs no curl.
+  fetch("/version").then((r) => r.json()).then((j) => {
+    const v = j && j.data && j.data.version;
+    const el = document.getElementById("ver-line");
+    if (el) el.textContent = "版本 " + (v || "—");
+  }).catch(() => {});
+  whoami().then(route);
+}
+
 window.addEventListener("hashchange", route);
-whoami().then(route);
+boot();

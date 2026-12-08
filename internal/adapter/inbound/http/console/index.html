@@ -1,41 +1,134 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Alert Platform Console</title>
+<title>告警平台控制台 · alert-platform</title>
 <link rel="stylesheet" href="/console/style.css">
+<script>
+  // Theme must be resolved before first paint, otherwise dark-mode users see a
+  // white flash on every navigation. Stored choice wins; otherwise follow the OS.
+  (function () {
+    var t = null;
+    try { t = localStorage.getItem("ap_theme"); } catch (e) {}
+    if (!t) {
+      t = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    }
+    document.documentElement.setAttribute("data-theme", t);
+  })();
+</script>
 </head>
 <body>
-<header>
-  <span class="brand">alert-platform</span>
-  <nav id="nav">
-    <a href="#/" data-view="home">总览</a>
-    <a href="#/alerts" data-view="alerts">告警</a>
-    <a href="#/incidents" data-view="incidents">Incident</a>
-    <a href="#/silences" data-view="silences">静默</a>
-    <a href="#/routes" data-view="routes">路由</a>
-    <a href="#/rules" data-view="rules">规则</a>
-    <a href="#/channels" data-view="channels">渠道</a>
-    <a href="#/notifications" data-view="notifications">通知记录</a>
-    <a href="#/edges" data-view="edges">集群健康</a>
-    <a href="#/metrics" data-view="metrics">指标</a>
-    <a href="#/governance" data-view="governance">策略版本</a>
-    <a href="#/simulate" data-view="simulate">模拟</a>
-    <a href="#/rollouts" data-view="rollouts">灰度</a>
-    <a href="#/quality" data-view="quality">质量</a>
-    <a href="#/audit" data-view="audit">审计</a>
-    <a href="#/system" data-view="system">系统</a>
-  </nav>
-  <form id="login">
-    <input id="token" type="password" placeholder="平台令牌 (Bearer)" autocomplete="off">
-    <button type="button" id="toggle-token" title="显示/隐藏令牌">显示</button>
-    <button type="submit">登录</button>
-    <span id="whoami" class="muted"></span>
-    <span id="login-error" class="error"></span>
-  </form>
-</header>
-<main id="view"><p class="muted">登录后选择左侧功能。</p></main>
+<a class="skip-link" href="#view">跳到主内容</a>
+
+<svg class="sr-only" aria-hidden="true" focusable="false">
+  <symbol id="i-home" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" d="M12 3l9 5-9 5-9-5zM3 13l9 5 9-5"/></symbol>
+  <symbol id="i-pulse" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" d="M3 12h4l2-6 4 12 2-6h6"/></symbol>
+  <symbol id="i-mute" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" d="M4 9h4l5-4v14l-5-4H4zM17 9l4 6M21 9l-4 6"/></symbol>
+  <symbol id="i-route" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" d="M6 20V8a4 4 0 0 1 4-4h4M14 20v-8a4 4 0 0 0-4-4"/><circle cx="18" cy="4" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="6" cy="20" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="8" cy="18" r="2" fill="currentColor"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" d="M21 3L10 14M21 3l-7 18-4-7-7-4z"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" d="M4 13l2-8h12l2 8v6H4zM4 13h5l1 2h4l1-2h5"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" d="M7 4l12 8-12 8z"/></symbol>
+  <symbol id="i-git" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" d="M6 4v11M18 8v4M6 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM6 16c0-4 12-2 12-8"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" d="M4 20V4M4 20h16M8 16l4-6 3 3 5-7"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" d="M4 5h16v6H4zM4 13h16v6H4zM8 8h.01M8 16h.01"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" d="M4 13l5 5L20 6"/></symbol>
+</svg>
+
+<div class="app" id="app">
+  <aside class="sidebar" aria-label="主导航">
+    <div class="brand-row">
+      <span class="brand-mark" aria-hidden="true">A</span>
+      <span class="brand">alert-platform</span>
+      <span class="env-chip">k3s43</span>
+    </div>
+    <nav id="nav">
+      <div class="nav-group">
+        <div class="nav-label">监控与告警</div>
+        <a href="#/" data-view="home"><svg class="ico"><use href="#i-home"/></svg>总览</a>
+        <a href="#/alerts" data-view="alerts"><svg class="ico"><use href="#i-bell"/></svg>告警</a>
+        <a href="#/incidents" data-view="incidents"><svg class="ico"><use href="#i-layers"/></svg>Incident</a>
+        <a href="#/edges" data-view="edges"><svg class="ico"><use href="#i-pulse"/></svg>集群健康</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-label">策略与投递</div>
+        <a href="#/silences" data-view="silences"><svg class="ico"><use href="#i-mute"/></svg>静默</a>
+        <a href="#/routes" data-view="routes"><svg class="ico"><use href="#i-route"/></svg>路由</a>
+        <a href="#/rules" data-view="rules"><svg class="ico"><use href="#i-sliders"/></svg>规则</a>
+        <a href="#/channels" data-view="channels"><svg class="ico"><use href="#i-send"/></svg>渠道</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-label">运营与治理</div>
+        <a href="#/notifications" data-view="notifications"><svg class="ico"><use href="#i-inbox"/></svg>通知记录</a>
+        <a href="#/simulate" data-view="simulate"><svg class="ico"><use href="#i-play"/></svg>模拟回放</a>
+        <a href="#/rollouts" data-view="rollouts"><svg class="ico"><use href="#i-git"/></svg>灰度发布</a>
+        <a href="#/quality" data-view="quality"><svg class="ico"><use href="#i-chart"/></svg>质量</a>
+        <a href="#/governance" data-view="governance"><svg class="ico"><use href="#i-list"/></svg>策略版本</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-label">平台</div>
+        <a href="#/metrics" data-view="metrics"><svg class="ico"><use href="#i-chart"/></svg>指标中心</a>
+        <a href="#/audit" data-view="audit"><svg class="ico"><use href="#i-list"/></svg>审计</a>
+        <a href="#/system" data-view="system"><svg class="ico"><use href="#i-server"/></svg>系统</a>
+      </div>
+    </nav>
+    <div class="sidebar-foot">
+      <div>alert-platform · k3s43</div>
+      <div id="ver-line">版本 —</div>
+    </div>
+  </aside>
+
+  <div class="main-col">
+    <header class="topbar">
+      <button id="drawer-btn" class="drawer-btn ghost" aria-label="打开导航" aria-expanded="false">
+        <svg viewBox="0 0 24 24" width="18" height="18"><path fill="none" stroke="currentColor" stroke-width="2" d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <div class="title-block">
+        <h1 id="page-title">总览</h1>
+        <div id="page-desc">平台运行概况</div>
+      </div>
+      <div class="topbar-actions">
+        <span class="refresh-state" id="refresh-state" title="自动刷新状态">
+          <span class="pulse" id="pulse"></span><span id="refresh-text">手动刷新</span>
+        </span>
+        <button class="ghost" id="palette-btn" title="命令面板（⌘K / Ctrl+K）" aria-label="打开命令面板">
+          <svg viewBox="0 0 24 24" width="16" height="16"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path stroke="currentColor" stroke-width="2" d="M16 16l4 4"/></svg>
+        </button>
+        <button class="ghost" id="theme-toggle" title="切换明暗主题" aria-label="切换明暗主题">
+          <svg viewBox="0 0 24 24" width="16" height="16"><path fill="none" stroke="currentColor" stroke-width="1.8" d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+        </button>
+        <form id="login" class="login-form" autocomplete="on">
+          <label class="sr-only" for="token">平台令牌</label>
+          <input id="token" type="password" placeholder="平台令牌" autocomplete="off" spellcheck="false">
+          <button type="button" id="toggle-token" class="ghost" title="显示/隐藏令牌">显示</button>
+          <button type="submit" class="primary">登录</button>
+          <span id="whoami" class="muted" aria-live="polite"></span>
+          <span id="login-error" class="error" role="alert"></span>
+        </form>
+      </div>
+    </header>
+
+    <main id="view" tabindex="-1">
+      <div class="card"><b>欢迎</b><p class="muted">填入平台令牌后从左侧选择功能；Ctrl/⌘+K 可直接跳转。</p></div>
+    </main>
+  </div>
+</div>
+
+<div id="toasts" role="status" aria-live="polite"></div>
+
+<div id="palette" hidden>
+  <div class="palette-box" role="dialog" aria-modal="true" aria-label="命令面板">
+    <input id="palette-input" type="text" placeholder="跳转到页面…" autocomplete="off" aria-label="跳转到页面" aria-controls="palette-list" role="combobox" aria-expanded="true">
+    <div class="palette-list" id="palette-list" role="listbox"></div>
+    <div class="palette-hint">↑ ↓ 选择 · Enter 打开 · Esc 关闭</div>
+  </div>
+</div>
+
+<noscript><p style="padding:20px">控制台需要 JavaScript。</p></noscript>
 <script src="/console/app.js"></script>
 </body>
 </html>
