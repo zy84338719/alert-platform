@@ -28,8 +28,10 @@
   </nav>
   <form id="login">
     <input id="token" type="password" placeholder="平台令牌 (Bearer)" autocomplete="off">
+    <button type="button" id="toggle-token" title="显示/隐藏令牌">显示</button>
     <button type="submit">登录</button>
     <span id="whoami" class="muted"></span>
+    <span id="login-error" class="error"></span>
   </form>
 </header>
 <main id="view"><p class="muted">登录后选择左侧功能。</p></main>

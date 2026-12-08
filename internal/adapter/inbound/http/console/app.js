@@ -753,16 +753,39 @@ function route() {
   });
 }
 
+// The token input is type=password, so a paste that never landed looks exactly
+// like a wrong token (both produce a bare 401). Fail loudly with the submitted
+// length instead: measured on the 43 cluster deployment, the login POST went
+// out with NO Authorization header (token_len=0) while the token itself was
+// valid — the operator only saw "401".
+function loginError(msg) {
+  document.getElementById("login-error").textContent = msg || "";
+}
+
+document.getElementById("toggle-token").onclick = () => {
+  const el = document.getElementById("token");
+  const reveal = el.type === "password";
+  el.type = reveal ? "text" : "password";
+  document.getElementById("toggle-token").textContent = reveal ? "隐藏" : "显示";
+};
+
 document.getElementById("login").onsubmit = async (e) => {
   e.preventDefault();
-  state.token = document.getElementById("token").value.trim();
+  const raw = document.getElementById("token").value.trim();
+  if (!raw) {
+    setWho(null);
+    loginError("输入框是空的：请先复制平台令牌再粘贴（48 位十六进制）");
+    return;
+  }
+  state.token = raw;
   try {
     await api("GET", "/alerts/v1?page_size=1");
     setWho({ actor_id: "已登录", role: "ok" });
+    loginError("");
     route();
   } catch (err) {
     setWho(null);
-    alert("登录失败：" + err.message);
+    loginError("登录失败：" + err.message + "（本次提交 " + raw.length + " 位，正确令牌为 48 位）");
   }
 };
 

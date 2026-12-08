@@ -129,10 +129,10 @@ b70b0e207dc7a20f3d98eb8cc4d6d157342178a308976cfbae64e5fb1a850a50  ./gen/go/alert
 3a09a9f7c751ae98117551e8bf90ea9c4985e8ff744cab2b3a31596758b9404e  ./go.mod
 eb567549f9b0818dc888eaecfd8664add1709b89795e5bb0f33f4bd91360ac8c  ./go.sum
 636d28eb18ca9c4451f44a09f9b5e3a03bf8f8209845a19d985796a40acbac3c  ./internal/adapter/doc.go
-a308318f8289b4a7886be05b9aaa2c20e7ab83d225599896c850dec0efdd20b2  ./internal/adapter/inbound/http/console/app.js
+b0139666ed1640a4dccdfef3d32dbbc59249edf32cbe059708edc21cf57df565  ./internal/adapter/inbound/http/console/app.js
 d6523095bf962b11eea872e4953d298bfc9d3b65826c88701f4081f216641ea4  ./internal/adapter/inbound/http/console/console.go
 0a6fc088a208f4592c7d39459fa47242d618db3ef5fc31d4e63cff1b36c110e5  ./internal/adapter/inbound/http/console/console_test.go
-4529e8a8a46a59e0d178031d9671f79b920ec93bd0073a26b3f62f1a87efe66f  ./internal/adapter/inbound/http/console/index.html
+711b2f3672450a06b5e5f7bc58377c2592099a85249a0f86bb4d81dfc6e77064  ./internal/adapter/inbound/http/console/index.html
 b943f630d3e5bcf7186f0e2f56815d6937ebddac1a08910bc67dc50b1c81f70a  ./internal/adapter/inbound/http/console/style.css
 f18484752605babd2644ee05c2bb319d8d3a51c773a32996f88cfe848c41e6d1  ./internal/adapter/inbound/http/edgegw/gateway.go
 54cd773e34b0bafaffd6e0ad9a90a36e7eec0dfb650834e2d8d8a41213768dec  ./internal/adapter/inbound/http/edgegw/gateway_test.go
@@ -143,7 +143,7 @@ f50634adc236be06eacad689771858e55eb02f724caa943bf781f293f22c4c0f  ./internal/ada
 7f59ed2738d67b64630bceaf1827d41660b86a0391bb27613f531ccf7316a107  ./internal/adapter/inbound/http/router/v1/routes.go
 5043c6a3298f09d64f38d0087f8cbef30714a72545f948de00bf0f84ee68bd5d  ./internal/adapter/inbound/http/router/v1/routes_probe_test.go
 02105c47c515f92ce8f04b25ef03a8edbcc0e09f729f09111e964907fce7314d  ./internal/adapter/inbound/http/v1/audit_api.go
-04c8980e03b3939830bfaff1213ae66eaf666c607a57b583bdd214d06c87e5f3  ./internal/adapter/inbound/http/v1/auth.go
+e7d0428cf0194f461c84a09485af42df3f4427c0533465e5889a59e4f085cf78  ./internal/adapter/inbound/http/v1/auth.go
 041cbf6f26dd9c6e2acf812ce464ab02b5e5e4d66265e11ac8b24a092519c87a  ./internal/adapter/inbound/http/v1/auth_test.go
 b3d4755ad2e75015b82523e34de5392c290dd77fa596ddaf8a66b1dff4fb4621  ./internal/adapter/inbound/http/v1/channel_perm_test.go
 7374ac396431ffe16ddf5c70d03f3729fa67041c93cd3cc81324505d12b29595  ./internal/adapter/inbound/http/v1/channel_service.go
