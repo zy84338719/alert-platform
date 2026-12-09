@@ -64,6 +64,16 @@ function emptyHTML(title, hint) {
     (hint ? '<div class="small">' + esc(hint) + "</div>" : "") + "</div>";
 }
 
+// A block that can stand alone reports its own failure instead of taking the
+// whole view down: route()'s catch replaces the entire page, which is the worst
+// outcome exactly when one subsystem is failing. settle() keeps the error so a
+// degraded block can say WHAT broke.
+function settle(p) {
+  return p.then((v) => ({ ok: true, val: v }), (e) => ({ ok: false, err: e }));
+}
+function blockError(what, err) {
+  return errorHTML(what + "不可用：" + ((err && err.message) || "请求失败"));
+}
 function errorHTML(msg) {
   return '<div class="banner" role="alert"><span class="grow">' + esc(msg) +
     '</span><button type="button" data-retry="1" class="ghost">重试</button></div>';
@@ -573,21 +583,27 @@ views.system = {
   async render(main) {
     // SYS-001: read-only consolidated view. No management operations here —
     // writes go through the audited APIs above.
-    const [edges, sources] = await Promise.all([
-      api("GET", "/edge/v1/status"),
-      api("GET", "/sources/v1?include_disabled=true"),
+    // Source inventory and edge heartbeats are independent: an unavailable edge
+    // feed must not hide the inventory, and vice versa.
+    const [src, edg] = await Promise.all([
+      settle(api("GET", "/sources/v1?include_disabled=true")),
+      settle(api("GET", "/edge/v1/status")),
     ]);
-    const rows = (sources.sources || []).map((x) => {
+    const rows = src.ok ? (src.val.sources || []).map((x) => {
       return "<tr><td>" + esc(x.name) + "</td><td>" + esc(x.source_id.slice(0, 8)) + "…</td><td>" +
         esc(sourceTypeName(x.source_type)) + "</td><td>" +
         (x.enabled ? "启用" : "停用") + "</td><td>" + esc(x.health_status) + "</td></tr>";
-    }).join("");
+    }).join("") : "";
     main.innerHTML =
       '<p class="muted">只读视图：租户/来源/edge 状态。管理操作（来源增删、令牌签发）走审计 API 与流程，本页无入口。</p>' +
-      "<table><tr><th>来源</th><th>ID</th><th>类型</th><th>状态</th><th>健康</th></tr>" +
-      (rows || '<tr><td colspan="5" class="muted">无。</td></tr>') + "</table>" +
+      (src.ok
+        ? "<table><tr><th>来源</th><th>ID</th><th>类型</th><th>状态</th><th>健康</th></tr>" +
+          (rows || '<tr><td colspan="5" class="muted">无。</td></tr>') + "</table>"
+        : blockError("来源列表", src.err)) +
       '<div class="card mt"><b>Edge</b><div>' +
-      ((edges.edges || []).map((e) => esc(e.source_id.slice(0, 8)) + "… " + fmtBytes(e.wal_bytes)).join("<br>") || "无上报") +
+      (edg.ok
+        ? ((edg.val.edges || []).map((e) => esc(e.source_id.slice(0, 8)) + "… " + fmtBytes(e.wal_bytes)).join("<br>") || "无上报")
+        : '<span class="error">Edge 状态不可用：' + esc((edg.err && edg.err.message) || "请求失败") + "</span>") +
       "</div></div>";
   },
 };
@@ -662,12 +678,17 @@ views.notifications = {
 
 views.edges = {
   async render(main) {
-    const [edges, sources] = await Promise.all([
-      api("GET", "/edge/v1/status"),
-      api("GET", "/sources/v1"),
+    // The source table IS this page; edge buffer levels are an enrichment column.
+    // Losing the edge feed degrades those columns to "—" instead of blanking the
+    // whole inventory.
+    const [src, edg] = await Promise.all([
+      settle(api("GET", "/sources/v1")),
+      settle(api("GET", "/edge/v1/status")),
     ]);
+    if (!src.ok) throw src.err;
+    const sources = src.val;
     const edgeBySrc = {};
-    (edges.edges || []).forEach((e) => { edgeBySrc[e.source_id] = e; });
+    if (edg.ok) (edg.val.edges || []).forEach((e) => { edgeBySrc[e.source_id] = e; });
     const rows = (sources.sources || []).map((x) => {
       const e = edgeBySrc[x.source_id];
       const health = x.health_status === "ok"
@@ -679,7 +700,8 @@ views.edges = {
         "</td><td>" + seen + "</td><td>" + (e ? fmtBytes(e.wal_bytes) : "—") +
         "</td><td>" + (e ? e.wal_pending : "—") + "</td></tr>";
     }).join("");
-    main.innerHTML = "<table><tr><th>来源</th><th>类型</th><th>健康</th><th>LastSeen</th><th>缓冲水位</th><th>待确认</th></tr>" +
+    main.innerHTML = (edg.ok ? "" : blockError("Edge 缓冲水位（其余列仍为实时数据）", edg.err)) +
+      "<table><tr><th>来源</th><th>类型</th><th>健康</th><th>LastSeen</th><th>缓冲水位</th><th>待确认</th></tr>" +
       (rows || '<tr><td colspan="6" class="muted">无来源。</td></tr>') +
       '</table><p class="muted">重连次数与消费 Lag 以 /metrics（alert_platform_edge_*）为准——SRE 视图。</p>';
   },
@@ -760,10 +782,15 @@ views.alerts = {
 
 views.alertDetail = {
   async render(main, id) {
-    const [a, tl] = await Promise.all([
-      api("GET", "/alerts/v1/" + id),
-      api("GET", `/alerts/v1/${id}/transitions`),
+    // The alert itself is the page: if it cannot load there is nothing to show.
+    // The transition timeline is secondary and owns its own failure.
+    const [det, tls] = await Promise.all([
+      settle(api("GET", "/alerts/v1/" + id)),
+      settle(api("GET", `/alerts/v1/${id}/transitions`)),
     ]);
+    if (!det.ok) throw det.err;
+    const a = det.val;
+    const tl = tls.ok ? tls.val : { transitions: [] };
     main.innerHTML = `
       <div class="card"><b>${esc(a.alert.name)}</b>
         <span class="badge ${a.alert.monitor_state}">${a.alert.monitor_state}</span>
@@ -775,9 +802,11 @@ views.alertDetail = {
         </table></div>
       <div class="card"><b>状态时间线（原始事件引用）</b>
         <table><tr><th>时间</th><th>from → to</th><th>事件</th></tr>
-        ${(tl.transitions || []).map((t) => `<tr><td>${ts(t.transition_at)}</td>
+        ${tls.ok
+          ? ((tl.transitions || []).map((t) => `<tr><td>${ts(t.transition_at)}</td>
           <td>${esc(t.from_state || "∅")} → <b>${esc(t.to_state)}</b></td>
-          <td><code>${esc(t.event_id)}</code></td></tr>`).join("") || '<tr><td colspan="3" class="muted">无迁移</td></tr>'}
+          <td><code>${esc(t.event_id)}</code></td></tr>`).join("") || '<tr><td colspan="3" class="muted">无迁移</td></tr>')
+          : '<tr><td colspan="3" class="error">时间线不可用：' + esc((tls.err && tls.err.message) || "请求失败") + "</td></tr>"}
         </table></div>
       <div class="card"><b>历史 episodes</b> <span class="muted">— 同一 fingerprint 的每次出现（判断是否反复）</span>
         <div id="eps" class="mt"><span class="muted">加载中…</span></div></div>`;
@@ -1012,8 +1041,18 @@ window.revokeSil = async function (id) {
 
 views.routes = {
   async render(main) {
-    const [r, ch] = await Promise.all([api("GET", "/policies/v1/routes"), api("GET", "/channels/v1")]);
-    const channelOpts = (ch.channels || []).map((c) => `<option value="${esc(c.channel_id)}">${esc(c.name)} (${esc(c.type)})</option>`).join("");
+    // Routes are the page; the channel list only feeds the create form's select,
+    // so a channel outage must not remove the route list.
+    const [rr, chs] = await Promise.all([
+      settle(api("GET", "/policies/v1/routes")),
+      settle(api("GET", "/channels/v1")),
+    ]);
+    if (!rr.ok) throw rr.err;
+    const r = rr.val;
+    const ch = chs.ok ? chs.val : { channels: [] };
+    const channelOpts = chs.ok
+      ? (ch.channels || []).map((c) => `<option value="${esc(c.channel_id)}">${esc(c.name)} (${esc(c.type)})</option>`).join("")
+      : '<option value="">（渠道列表不可用，暂时无法新建路由）</option>';
     main.innerHTML = `
       <div class="card"><b>新建路由（版本化，创建即生效）</b>
         <form class="inline" id="nr">
@@ -1282,6 +1321,9 @@ views.governance = {
     // the object from the live lists instead: that is where the console
     // already knows the IDs.
     const objects = { route: [], silence: [], channel: [] };
+    // Empty and unavailable used to look identical in the picker ("当前没有可查
+    // 的路由"), which sends the operator looking for the wrong problem.
+    const objectErrs = {};
     const loadObjects = async (type) => {
       try {
         if (type === "route") {
@@ -1297,12 +1339,18 @@ views.governance = {
           const d = await api("GET", "/channels/v1");
           objects.channel = (d.channels || []).map((x) => ({ id: x.channel_id, label: x.name }));
         }
-      } catch (e) { objects[type] = []; }
+      } catch (e) { objects[type] = []; objectErrs[type] = e; }
     };
     await Promise.all([loadObjects("route"), loadObjects("silence"), loadObjects("channel")]);
 
-    const opts = (type) => objects[type].map((o) =>
-      '<option value="' + esc(o.id) + '">' + esc(o.label) + "</option>").join("");
+    const opts = (type) => {
+      if (objectErrs[type]) {
+        return '<option value="">（' + esc(TYPE_LABEL[type]) + '列表不可用：' +
+          esc(objectErrs[type].message || "请求失败") + "）</option>";
+      }
+      return objects[type].map((o) =>
+        '<option value="' + esc(o.id) + '">' + esc(o.label) + "</option>").join("");
+    };
     const TYPE_LABEL = { route: "路由", silence: "静默", channel: "渠道" };
     main.innerHTML = `
       <div class="card"><b>策略版本历史（P12-004）</b>
@@ -1322,7 +1370,9 @@ views.governance = {
     const hint = document.getElementById("gv-hint");
     const fillObjects = () => {
       const type = typeSel.value;
-      objSel.innerHTML = objects[type].length
+      // An unavailable list must not read as an empty one: that sends the
+      // operator off to create an object that already exists.
+      objSel.innerHTML = objectErrs[type] || objects[type].length
         ? opts(type)
         : '<option value="">（当前没有可查的' + TYPE_LABEL[type] + "）</option>";
     };
@@ -1335,7 +1385,9 @@ views.governance = {
       const out = document.getElementById("gvout");
       const objectId = String(f.get("object_id") || "").trim();
       if (!objectId) {
-        hint.textContent = "该类型下没有对象可选——先在对应页面创建一个，再回来查它的版本历史。";
+        hint.textContent = objectErrs[typeSel.value]
+          ? "该类型的对象列表不可用（" + (objectErrs[typeSel.value].message || "请求失败") + "），恢复后重试。"
+          : "该类型下没有对象可选——先在对应页面创建一个，再回来查它的版本历史。";
         out.innerHTML = emptyHTML("没有可查询的对象", "创建后这里会列出它的版本历史");
         return;
       }
@@ -1471,20 +1523,26 @@ views.quality = {
       const pad = (n) => String(n).padStart(2, "0");
       return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
     };
-    const [noise, daily] = await Promise.all([
-      api("GET", "/policies/v1/quality/noise"),
-      api("GET", "/policies/v1/quality/daily?from=" + day(-7) + "&to=" + day(0)),
+    // Two independent reports: the 24h reduction comparison and the 7-day rollup.
+    const [nz, dl] = await Promise.all([
+      settle(api("GET", "/policies/v1/quality/noise")),
+      settle(api("GET", "/policies/v1/quality/daily?from=" + day(-7) + "&to=" + day(0))),
     ]);
-    const days = daily.days || [];
+    const noise = nz.ok ? nz.val : null;
+    const days = dl.ok ? (dl.val.days || []) : [];
     main.innerHTML =
       '<div class="card"><b>关联降噪对比（P12-009，最近 24h vs 1:1 基线）</b>' +
-      '<div class="kpi-grid-sm mt">' +
-      card("触发告警", noise.alerts_firing || 0, "窗口内进入 firing 的实例（≠ 告警页的当前活跃）") +
-      card("Incident", noise.incidents || 0, "基线 " + (noise.baseline_incidents || 0) + " · 降噪 " + fmtPct(noise.incident_reduction_rate)) +
-      card("通知", noise.notifications_total || 0, "其中静默 " + (noise.notifications_suppressed || 0) + " · 降噪 " + fmtPct(noise.notification_reduction_rate)) +
-      '</div></div>' +
+      (noise
+        ? '<div class="kpi-grid-sm mt">' +
+          card("触发告警", noise.alerts_firing || 0, "窗口内进入 firing 的实例（≠ 告警页的当前活跃）") +
+          card("Incident", noise.incidents || 0, "基线 " + (noise.baseline_incidents || 0) + " · 降噪 " + fmtPct(noise.incident_reduction_rate)) +
+          card("通知", noise.notifications_total || 0, "其中静默 " + (noise.notifications_suppressed || 0) + " · 降噪 " + fmtPct(noise.notification_reduction_rate)) +
+          "</div>"
+        : blockError("降噪对比", nz.err)) +
+      "</div>" +
       '<div class="card mt"><b>质量指标日滚存（P12-008，最近 7 天）</b>' +
       '<button onclick="qualityRollup()" class="btn-right">重算昨日</button>' +
+      (dl.ok ? "" : blockError("日滚存（重算按钮仍可用）", dl.err)) +
       '<table class="mt"><tr><th>日期</th><th>触发</th><th>去重指纹</th><th>重复率</th><th>Incident</th><th>无人确认</th><th>MTTA</th><th>关闭</th><th>MTTR</th><th>通知</th><th>抑制率</th><th>误报代理</th></tr>' +
       (days.map((r) => `<tr>
         <td>${esc(r.day)}</td><td>${r.firing_transitions ?? 0}</td><td>${r.distinct_fingerprints ?? 0}</td>
