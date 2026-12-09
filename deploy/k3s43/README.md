@@ -617,3 +617,127 @@ sessionStorage.ap_token = <48 位令牌>  →  fetch(/alerts/v1?page_size=25)
 > 回归测试用"回退到旧逻辑后测试必须失败"验证过确实能抓到这个缺陷。
 
 
+### 16) 凭据轮换 runbook（2026-12-09）
+
+一次运维排查里用 `grep -n` 回显了含凭据的 Secret 内容，明文进了会话记录。
+处置顺序是**先轮换消除影响，再把流程固化**，下面这套步骤已在这套集群上实测跑通。
+
+#### A) 轮换前先做影响面自查
+
+泄漏源如果是工具回显，先确认它流到了哪里，再决定要不要轮换：
+
+```bash
+# 1) 仓库：全历史字面量比对（不只看当前工作树）
+git rev-list --all | xargs -I{} git grep -l -F -e "<明文值>" {} || echo "历史干净"
+
+# 2) 集群：所有命名空间的 Secret 全量扫描（哈希比对，不回显明文）
+kubectl get secrets -A -o json > /tmp/all-secrets.json
+python3 - <<'PY'
+import json,base64,hashlib,re
+target=hashlib.sha256(open('/tmp/old_cred').read().strip().encode()).hexdigest()
+for it in json.load(open('/tmp/all-secrets.json'))['items']:
+    for k,v in (it.get('data') or {}).items():
+        for tok in re.findall(rb'aps_[A-Za-z0-9_-]{20,}', base64.b64decode(v)):
+            if hashlib.sha256(tok).hexdigest()==target:
+                print('HIT', it['metadata']['namespace'], it['metadata']['name'], k)
+PY
+```
+
+本次结论：git 全部 **24 个提交**中，四个值（两个旧、两个新）**均不存在**；集群 **261 个 Secret**
+中没有任何一个仍持有旧值。本地会话归档里仍留着旧明文——那是运行态文件，不该删，
+但对应的行已被吊销，值本身已失效。
+
+#### B) 通用原则：零中断的切换顺序
+
+| 步骤 | 动作 | 为什么 |
+|---|---|---|
+| 1 | 数据库**插入新行**，旧行保持 live | 新旧并存，此刻两端都可用 |
+| 2 | 更新消费端（Secret / 配置） | 只影响"新请求用哪个值" |
+| 3 | 验证消费端**实际生效** | Secret 改了 ≠ Pod 里的文件变了 |
+| 4 | **最后**吊销旧行（`revoked_at=now()`） | 到这一步才真正切断旧凭据 |
+| 5 | 复验：旧值 401、新值通、真实链路仍通 | 闭环 |
+
+吊销一律 `revoked_at=now()`，不物理删除：两张表的主键本来就允许同一主体多行并存
+（`platform_tokens` PK = `(tenant_id, actor_id, token_hash)`，`source_credentials` PK =
+`(tenant_id, source_id, token_hash)`），留一行带吊销时间的记录，审计能查到"这个令牌什么时候被换掉"。
+
+#### C) 两种凭据的哈希口径（算错就查不出来）
+
+| 凭据 | 形态 | 存储哈希 |
+|---|---|---|
+| 平台令牌（控制台登录） | 48 位十六进制 | `sha256("platform-token/v1|" + token)`（`internal/application/authn/service.go`） |
+| 来源摄入凭据（AM → 平台） | `aps_` + 48 位十六进制 | `sha256(token)`（`internal/application/sourcereg/service.go`，**无前缀**） |
+
+#### D) 平台令牌轮换
+
+```bash
+NEW=$(openssl rand -hex 24)                       # 48 位十六进制
+H=$(printf '%s' "platform-token/v1|$NEW" | shasum -a 256 | awk '{print $1}')
+
+# 1) 并存：插入新行（旧行保持 live）
+kubectl -n argus exec <pg-pod> -- psql -U alert -d alert_platform -qtAc \
+  "insert into platform_tokens (tenant_id, actor_id, role, token_hash)
+   values ('11112222-0000-0000-0000-000000000001','ops-admin','platform_admin','$H')"
+
+# 2) 切消费端：只 patch 这一个键（Secret 里还有 actor，别用 create 整体覆盖）
+kubectl -n alert-platform patch secret alert-console-token --type=merge \
+  -p "{\"data\":{\"token\":\"$(printf '%s' "$NEW" | base64 -i | tr -d '\n')\"}}"
+
+# 4) 吊销旧行
+kubectl -n argus exec <pg-pod> -- psql -U alert -d alert_platform -qtAc \
+  "update platform_tokens set revoked_at=now() where token_hash='<旧哈希>' and revoked_at is null"
+```
+
+#### E) Alertmanager 来源凭据轮换
+
+```bash
+NEW=$(printf 'aps_%s' "$(openssl rand -hex 24)")
+H=$(printf '%s' "$NEW" | shasum -a 256 | awk '{print $1}')
+
+# 1) 并存
+kubectl -n argus exec <pg-pod> -- psql -U alert -d alert_platform -qtAc \
+  "insert into source_credentials (tenant_id, source_id, token_hash)
+   values ('11112222-0000-0000-0000-000000000001','<source_id>','$H')"
+
+# 2) 改两个 Secret：基线明文 + generated gzip（内容必须一致）
+kubectl -n monitoring get secret alertmanager-main -o jsonpath='{.data.alertmanager\.yaml}' | base64 -d > /tmp/am.yaml
+sed -i '' "s|credentials: '<旧值>'|credentials: '$NEW'|" /tmp/am.yaml   # 只替换这一处
+amtool check-config /tmp/am.yaml                                             # 用同镜像起临时 Pod 跑
+gzip -c /tmp/am.yaml > /tmp/am.yaml.gz
+kubectl -n monitoring patch secret alertmanager-main --type=merge \
+  -p "{\"data\":{\"alertmanager.yaml\":\"$(base64 -i /tmp/am.yaml | tr -d '\n')\"}}"
+kubectl -n monitoring patch secret alertmanager-main-generated --type=merge \
+  -p "{\"data\":{\"alertmanager.yaml.gz\":\"$(base64 -i /tmp/am.yaml.gz | tr -d '\n')\"}}"
+
+# 3) 等 kubelet 投影刷新（≤1min）+ config-reloader 自动 gunzip + POST /-/reload
+# 4) 吊销旧行
+kubectl -n argus exec <pg-pod> -- psql -U alert -d alert_platform -qtAc \
+  "update source_credentials set revoked_at=now() where token_hash='<旧哈希>' and revoked_at is null"
+```
+
+#### F) 踩过的四个坑
+
+| 坑 | 现象 | 结论 |
+|---|---|---|
+| 只改基线 Secret 不生效 | `monitoring/main` CR 的 `configSecret`/`configMaps` 都为空，operator 并不托管这份配置；Pod 读的是 `alertmanager-main-generated` 里的 gzip | **两个 Secret 必须一起改**，且解压后内容逐字节一致；改基线的意义只是防止将来被写回旧值 |
+| 直接 SQL 吊销不会立刻生效 | 吊销后旧凭据仍能鉴权约 30 秒 | API 侧有鉴权缓存（`internal/application/sourcereg/cache.go`，正向缓存 TTL 30s）；只有走管理 API 的写操作才会清缓存，直接改库就等 TTL |
+| 管道取值算哈希误报不一致 | 校验脚本报"Secret 与新凭据不一致"，实际配置是对的 | `grep`/`sed` 的输出带尾部换行，算哈希前必须 `tr -d '\n'` |
+| `grep -n` 回显凭据 | 排查时明文进了会话记录 | 校验一律哈希比对；禁止对含凭据的文件用带 `-n`/`-c` 的 grep 直接回显 |
+
+#### G) 验证清单（本次实测结果）
+
+| 项目 | 结果 |
+|---|---|
+| 两个 Secret 的凭据哈希 | = 新哈希，且 ≠ 旧哈希；基线与 generated 解压后逐字节一致 |
+| 三个 AM 副本的挂载文件 + `config_out` 渲染结果 | 全部 = 新哈希 |
+| AM 进程内配置 | 三个副本均 `Loading configuration file` → `Completed loading`，无错误 |
+| 旧凭据 | 吊销前 400（= 已过鉴权）；吊销 30s 后 **401**，6/6 轮，覆盖两个 API 副本 |
+| 新凭据 | 400（空载荷 = 已过鉴权且不写库） |
+| 吊销后 AM 真实推送 | main-2 `04:44:44` / main-1 `04:45:21` / main-0 `04:51:36` → **202**（main-0 由注入合成告警触发） |
+| 集群 261 个 Secret 全量扫描 | 无任何 Secret 持有旧值；新值仅出现在 `alertmanager-main` 与 `alert-console-token` |
+| git 全历史（24 提交）字面量比对 | 四个值均不在任何提交中 |
+
+> 探针告警（`RotateCredProbeFinal`）用于给第三个 AM 副本补一条真实推送证据，测完按外键顺序清理，
+> `outbox_orphan / link_orphan / trans_orphan` 均为 0。
+
+
