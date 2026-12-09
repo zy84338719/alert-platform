@@ -187,9 +187,17 @@ func RegisterPlatformAPI(h *server.Hertz) {
 			c.JSON(http.StatusServiceUnavailable, map[string]string{"message": "ops store not wired"})
 			return
 		}
+		// A limit ABOVE the cap must be clamped to the cap, not silently
+		// dropped back to the default: the old code ignored any n > 200, so
+		// "limit=500" quietly returned 50 rows and the caller believed it had
+		// asked for 500. Clamping keeps the response consistent with the
+		// request (and with /history/v1, which already clamps).
 		limit := 50
 		if v := string(c.Query("limit")); v != "" {
-			if n, err := strconv.Atoi(v); err == nil && n > 0 && n <= 200 {
+			if n, err := strconv.Atoi(v); err == nil && n > 0 {
+				if n > 200 {
+					n = 200
+				}
 				limit = n
 			}
 		}

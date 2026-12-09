@@ -34,9 +34,14 @@ func RegisterAuditAPI(h *server.Hertz) {
 			c.JSON(http.StatusServiceUnavailable, map[string]string{"message": "audit store not wired"})
 			return
 		}
+		// Clamp instead of silently falling back to the default (see
+		// /notifications/v1): "limit=1000" used to answer with 100 rows.
 		limit := 100
 		if v := string(c.Query("limit")); v != "" {
-			if n, err := strconv.Atoi(v); err == nil && n > 0 && n <= 500 {
+			if n, err := strconv.Atoi(v); err == nil && n > 0 {
+				if n > 500 {
+					n = 500
+				}
 				limit = n
 			}
 		}
