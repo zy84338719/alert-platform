@@ -90,9 +90,13 @@ func (f *fakeStore) ListEnabled(context.Context) ([]*Rule, error) {
 	return f.list, nil
 }
 
-type fakeQuery struct{ value float64 }
+type fakeQuery struct {
+	value    float64
+	platform []bool // records the platform flag of every call
+}
 
-func (f *fakeQuery) Query(context.Context, string, string, bool, time.Time, time.Time, time.Duration) (metricsquery.Result, error) {
+func (f *fakeQuery) Query(_ context.Context, _, _ string, platform bool, _, _ time.Time, _ time.Duration) (metricsquery.Result, error) {
+	f.platform = append(f.platform, platform)
 	return metricsquery.Result{Series: []metricsquery.Series{
 		series([2]float64{1, f.value}, [2]float64{2, f.value}, [2]float64{3, f.value}),
 	}}, nil
@@ -134,5 +138,53 @@ func TestEngineFiringThenResolved(t *testing.T) {
 	e.RunOnce(ctx) // stays healthy: no event
 	if len(emit.signals) != 0 {
 		t.Fatalf("healthy evaluation must emit nothing, got %v", emit.signals)
+	}
+}
+
+// P13 fix: worst series depends on direction — lt/le watch the MINIMUM of the
+// series. The old code always took the maximum, so a lt/le rule over multiple
+// series never fired while any other series sat above the line.
+func TestJudgeLtLeWorstSeries(t *testing.T) {
+	const step = 15 * time.Second
+	lt := &Rule{Comparator: "lt", Threshold: 10, ForSeconds: 0}
+	res := metricsquery.Result{Series: []metricsquery.Series{
+		series([2]float64{1, 50}, [2]float64{2, 50}),
+		series([2]float64{1, 5}, [2]float64{2, 5}), // the breaching series
+	}}
+	if v, breach, ok := judge(res, lt, step); !ok || !breach || v != 5 {
+		t.Fatalf("lt worst series: value=%v breach=%v ok=%v, want 5/true/true", v, breach, ok)
+	}
+	res = metricsquery.Result{Series: []metricsquery.Series{
+		series([2]float64{1, 50}, [2]float64{2, 50}),
+		series([2]float64{1, 60}, [2]float64{2, 60}),
+	}}
+	if _, breach, _ := judge(res, lt, step); breach {
+		t.Fatal("lt breach while every series is above the line")
+	}
+	// ge still watches the maximum.
+	ge := &Rule{Comparator: "ge", Threshold: 50, ForSeconds: 0}
+	res = metricsquery.Result{Series: []metricsquery.Series{
+		series([2]float64{1, 10}, [2]float64{2, 10}),
+		series([2]float64{1, 60}, [2]float64{2, 60}),
+	}}
+	if v, breach, _ := judge(res, ge, step); !breach || v != 60 {
+		t.Fatalf("ge worst series: value=%v breach=%v, want 60/true", v, breach)
+	}
+}
+
+// P13 fix: tenant-tier metrics MUST be evaluated with the rule owner's tenant
+// matcher (platform=false) — querying them as platform returned every
+// tenant's series and attributed another tenant's value to this rule.
+func TestEngineScopesQueryByMetricTier(t *testing.T) {
+	ctx := context.Background()
+	tenantRule := &Rule{ID: "r1", TenantID: "t1", Name: "instances", Metric: "active_instances",
+		Comparator: "gt", Threshold: 1000, ForSeconds: 0, Severity: "WARNING", SourceID: "s1"}
+	platformRule := &Rule{ID: "r2", TenantID: "t1", Name: "ingest", Metric: "ingest_events_rate",
+		Comparator: "gt", Threshold: 1000, ForSeconds: 0, Severity: "WARNING", SourceID: "s1"}
+	q := &fakeQuery{value: 0}
+	e := NewEngine(&fakeStore{list: []*Rule{tenantRule, platformRule}}, q, &fakeEmit{}, nil, "")
+	e.RunOnce(ctx)
+	if len(q.platform) != 2 || q.platform[0] != false || q.platform[1] != true {
+		t.Fatalf("platform flags = %v, want [false true] (tenant-tier scoped, platform-tier global)", q.platform)
 	}
 }

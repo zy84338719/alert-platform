@@ -1655,3 +1655,31 @@ P9-CH-01 ClickHouse 归档（INC-007 联动）、P9-INT-01 真实集成（BLOCKE
 - **43 集群（k3s43）实机验证**：同一镜像离线灌入三节点后部署（NodePort 暴露，复用集群共享 PG/Kafka），
   schema 22、`/readyz` 200、`version=0.7.0-dev`、冒烟 3 事件 → 3 receipts / 3 firing 实例、
   `consumer_lag=0`。该环境的内网落地清单不入本仓；未接 ClickHouse/Prometheus、未启用 Edge。
+
+---
+
+## 2026-12-07 · R47：P13 增量深审计（两处 P1 修复：规则引擎判定方向与租户作用域）
+
+拉取他人交付的 21 个提交（P13 规则引擎/自动关闭/控制台改造）后做增量深审计，基线
+make check 全绿；核心审计发现并修复两处真实缺陷（`internal/application/rules`）：
+
+- **P1-A 判定方向**：`judge` 对多序列恒取**最大值**当 worst——gt/ge 语义正确，但 **lt/le
+  规则在任一其他序列高于阈值线时永不触发**（哪怕确有序列已越线）。改为按比较方向取
+  min/max；持续满足（尾部整窗越线）判定不变。新增 `TestJudgeLtLeWorstSeries`（lt 命中/
+  全员越线不命中/ge 保持 max）。
+- **P1-B 租户作用域**：引擎对**租户级指标**（active_instances/open_incidents/
+  source_heartbeat_age）也按 `platform=true` 查询——`tenantMatcher` 不注入，返回全部租户
+  序列，worst 序列可能是**别的租户的值**却把告警记到规则所属租户头上（跨租户误归属）。
+  改为按 `metricsquery.TierOf(metric)` 选作用域：tenant 级以规则所属租户过滤，platform 级
+  保持全局。新增 `TestEngineScopesQueryByMetricTier`（fakeQuery 记录 platform 旗标断言
+  [false,true]）。专用租约已由交付方用 `NewNamedLeaser(store,"rule.engine")` 解决（与
+  escalation 租约无冲突，核实过）。
+
+其余审计面（autoclose SQL 的 EXISTS 保护/closed_at 语义、规则 API 审计全覆盖、
+SetEnabled/Delete 版本递增、ensureRuleEngineSource 自动建租户 CUSTOM 来源）核实无问题。
+验证：rules/metricsquery/incident 测试全绿、lint 0、make check 全绿（resident 加速）。
+
+- **顺带修复**：父目录出现 `/Users/zhangyi/XiaomiMiMoProjects/go.work` 后，`make lint`
+  的 golangci-lint 因模块解析失败以 Error 7 退出（且仍打印 0 issues，极具误导性）——
+  lint 目标对齐其它目标的 `GOWORK=off` 口径。环境提醒：直接裸跑 `go build/test` 也需
+  `GOWORK=off`，或删除父目录工作区文件。

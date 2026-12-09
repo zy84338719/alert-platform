@@ -140,6 +140,16 @@ func NewService(client Client) *Service { return &Service{client: client} }
 // Catalog lists every whitelisted metric (platform-admin view, no expressions).
 func Catalog() []Metric { return append([]Metric(nil), catalog...) }
 
+// TierOf returns the tier of a catalog metric ("platform"/"tenant"); unknown
+// names return "platform" — callers that gate on it degrade to the wider
+// scope, and the query itself will still reject unknown names.
+func TierOf(name string) string {
+	if e, ok := byName[name]; ok {
+		return e.Tier
+	}
+	return TierPlatform
+}
+
 // CatalogFor filters the catalog by caller scope: a tenant user sees ONLY
 // tenant-tier metrics. Platform admins see everything.
 func CatalogFor(platform bool) []Metric {

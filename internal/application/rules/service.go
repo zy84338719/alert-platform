@@ -10,7 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sort"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -209,7 +209,12 @@ func (e *Engine) evaluate(ctx context.Context, r *Rule) error {
 	if window < 2*time.Minute {
 		window = 2 * time.Minute // enough trailing points to prove "for"
 	}
-	res, err := e.query.Query(ctx, r.Metric, r.TenantID, true, now.Add(-window), now, e.step)
+	// Scope by the metric's tier (P13 fix): platform-tier rules evaluate the
+	// installation-wide series; tenant-tier rules MUST be evaluated with the
+	// rule owner's tenant matcher — querying them as platform returned every
+	// tenant's series and attributed another tenant's value to this rule.
+	platform := metricsquery.TierOf(r.Metric) != metricsquery.TierTenant
+	res, err := e.query.Query(ctx, r.Metric, r.TenantID, platform, now.Add(-window), now, e.step)
 	if err != nil {
 		return fmt.Errorf("query %s: %w", r.Metric, err)
 	}
@@ -244,8 +249,24 @@ func judge(res metricsquery.Result, r *Rule, step time.Duration) (float64, bool,
 	if len(latest) == 0 {
 		return 0, false, false
 	}
-	sort.Slice(latest, func(i, j int) bool { return latest[i].v > latest[j].v })
-	value := latest[0].v // worst series: any series over the line is a hit
+	// Worst series depends on direction: gt/ge watch the maximum, lt/le the
+	// minimum. The old code always took the maximum, so a lt/le rule over
+	// multiple series never fired while ANY other series sat above the line.
+	var value float64
+	if r.Comparator == "lt" || r.Comparator == "le" {
+		value = math.MaxFloat64
+		for _, p := range latest {
+			if p.v < value {
+				value = p.v
+			}
+		}
+	} else {
+		for _, p := range latest {
+			if p.v > value {
+				value = p.v
+			}
+		}
+	}
 
 	if !compare(value, r.Comparator, r.Threshold) {
 		return value, false, true

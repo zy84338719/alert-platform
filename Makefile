@@ -1,5 +1,8 @@
 .PHONY: test check build deps-lint dev-up dev-down dev-trace dev-deps dev-deps-down dev-smoke test-e2e idl-build idl-check idl-generate idl-drift idl-breaking-drill idl-hz validate-package
 
+# 父目录可能存在无关的 go.work（多仓工作区），会让所有 go 命令解析失败——
+# 全局关闭；需要工作区时在仓库外显式设置 GOWORK 环境变量。
+export GOWORK := off
 build:
 	GOWORK=off go build ./...
 
@@ -46,7 +49,7 @@ test-pg:
 # golangci-lint quality gate (pinned v2.15.0 in CI): zero-finding baseline
 # established 2026-11-15 (errcheck/staticcheck/govet/ineffassign/unused).
 lint:
-	golangci-lint run --timeout=5m
+	GOWORK=off golangci-lint run --timeout=5m
 
 # BASE-001: enforce docs/02 §3 layer dependency direction.
 deps-lint:
