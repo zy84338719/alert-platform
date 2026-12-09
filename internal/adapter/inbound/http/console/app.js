@@ -292,7 +292,15 @@ views.home = {
       '<div class="card mt"><b>活跃告警分布（按命名空间）</b><div id="dist-body" class="mt"><span class="muted">统计中…</span></div></div>';
     loadHomeTrends();
     loadHomeDist();
-    startRefresh(() => { loadHomeTrends(); loadHomeDist(); }, 30);
+    // The polled function must report total failure: the two loaders swallow
+    // their own errors (so one bad block cannot hide the others), which used to
+    // make this poll resolve even when every request failed — the topbar then
+    // kept advancing "更新于" over stale numbers, the exact deception the
+    // failure branch exists to prevent.
+    startRefresh(async () => {
+      const [trendsOK, distOK] = await Promise.all([loadHomeTrends(), loadHomeDist()]);
+      if (trendsOK === 0 && !distOK) throw new Error("指标与告警分布均刷新失败");
+    }, 30);
   },
 };
 
@@ -309,16 +317,22 @@ async function loadHomeTrends() {
   ];
   const end = Math.floor(Date.now() / 1000);
   const start = end - 3600;
+  let ok = 0;
   const cards = await Promise.all(specs.map(async ([m, title, unit]) => {
     try {
       const res = await api("GET", "/metrics/v1/query?metric=" + encodeURIComponent(m) +
         "&start=" + start + "&end=" + end + "&step=60");
+      ok += 1;
       return '<div class="card"><b>' + esc(title) + '</b> <span class="muted">' + esc(unit) + "</span>" + sparkSvg(res) + "</div>";
     } catch (e) {
       return '<div class="card"><b>' + esc(title) + '</b><p class="muted">' + esc(e.message) + "</p></div>";
     }
   }));
   box.innerHTML = cards.join("");
+  // Report how many actually refreshed: the loader swallows per-metric errors so
+  // one bad series cannot hide the others, but the caller needs to know whether
+  // ANYTHING succeeded (see the home poll).
+  return ok;
 }
 
 function sparkSvg(res) {
@@ -354,15 +368,17 @@ async function loadHomeDist() {
       counts[ns] = (counts[ns] || 0) + 1;
     }
     const rows = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 8);
-    if (!rows.length) { box.innerHTML = '<span class="muted">无 firing 告警。</span>'; return; }
+    if (!rows.length) { box.innerHTML = '<span class="muted">无 firing 告警。</span>'; return true; }
     const max = rows[0][1];
     box.innerHTML = rows.map(([ns, n]) =>
       '<div style="display:flex;align-items:center;gap:10px;margin:3px 0">' +
       '<span class="muted" style="width:170px;text-align:right">' + esc(ns) + "</span>" +
       '<span style="display:inline-block;height:12px;border-radius:3px;background:#2563eb;width:' +
       (Math.max(4, Math.round((n / max) * 240))) + 'px"></span><b>' + n + "</b></div>").join("");
+    return true;
   } catch (e) {
     box.innerHTML = '<span class="error">' + esc(e.message) + "</span>";
+    return false;
   }
 }
 
