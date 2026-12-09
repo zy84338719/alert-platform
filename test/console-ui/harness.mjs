@@ -1,0 +1,177 @@
+// Test harness for the embedded console: serves the repo's real console files
+// and a programmable stub of the platform API, then drives them in Chromium.
+//
+// Why a stub API: the browser tests must run in CI with no cluster, no token and
+// no network. Why the real files: the point is to test what ships, so index.html
+// / app.js / theme.js / style.css are read from internal/.../console/ verbatim.
+//
+// The CSP header is sent exactly like the platform does, so a regression that
+// reintroduces an inline <script> or style attribute fails here the same way it
+// fails in production.
+import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright-core";
+import { fixtures, alertDetail, transitions } from "./fixtures.mjs";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const CONSOLE_DIR = path.resolve(HERE, "../../internal/adapter/inbound/http/console");
+
+export const CSP =
+  "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; " +
+  "connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; " +
+  "form-action 'self'; frame-ancestors 'none'";
+
+const CONTENT_TYPES = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "application/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+};
+
+// Recursively blank every array, so a test can ask "what does this view look
+// like when the endpoint succeeds but returns nothing?" without new fixtures.
+function emptied(value) {
+  if (Array.isArray(value)) return [];
+  if (value && typeof value === "object") {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) out[k] = emptied(v);
+    return out;
+  }
+  return value;
+}
+
+function fixtureFor(pathname, params) {
+  // Query-aware where the console relies on server-side filtering: the home
+  // dashboard reads total_estimate for the critical subset, and counts failed
+  // notifications and open incidents from filtered lists.
+  if (pathname === "/alerts/v1") {
+    if (params.get("severity") === "SEVERITY_CRITICAL") {
+      return { alerts: [fixtures["/alerts/v1"].alerts[1]], total_estimate: 3 };
+    }
+    return fixtures["/alerts/v1"];
+  }
+  if (/^\/alerts\/v1\/[^/]+\/transitions$/.test(pathname)) return transitions;
+  if (/^\/alerts\/v1\/[^/]+$/.test(pathname)) return alertDetail;
+  if (pathname === "/notifications/v1") {
+    const all = fixtures["/notifications/v1"];
+    const st = params.get("status");
+    return st ? { tasks: all.tasks.filter((t) => t.status === st) } : all;
+  }
+  if (pathname === "/incidents/v1") {
+    const all = fixtures["/incidents/v1"];
+    const st = params.get("status");
+    return st ? { incidents: all.incidents.filter((i) => i.status === st) } : all;
+  }
+  return fixtures[pathname];
+}
+
+export async function startServer() {
+  const modes = new Map(); // pathname -> "fail" | "empty"
+
+  const server = http.createServer(async (req, res) => {
+    const url = new URL(req.url, "http://127.0.0.1");
+    const pathname = url.pathname;
+    const sendJSON = (code, body) => {
+      res.writeHead(code, { "content-type": "application/json", "cache-control": "no-store" });
+      res.end(JSON.stringify(body));
+    };
+
+    if (pathname === "/__mode" && req.method === "POST") {
+      const chunks = [];
+      for await (const c of req) chunks.push(c);
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
+      for (const [p, mode] of Object.entries(body)) modes.set(p, mode);
+      return sendJSON(200, { ok: true });
+    }
+    if (pathname === "/__reset") {
+      modes.clear();
+      return sendJSON(200, { ok: true });
+    }
+
+    if (pathname === "/" || pathname === "/console") {
+      const html = fs.readFileSync(path.join(CONSOLE_DIR, "index.html"));
+      res.writeHead(200, {
+        "content-type": CONTENT_TYPES[".html"],
+        "cache-control": "no-store",
+        "content-security-policy": CSP,
+      });
+      return res.end(html);
+    }
+    if (pathname.startsWith("/console/")) {
+      const name = pathname.slice("/console/".length);
+      const file = path.join(CONSOLE_DIR, name);
+      if (!file.startsWith(CONSOLE_DIR) || !fs.existsSync(file)) {
+        res.writeHead(404);
+        return res.end("not found");
+      }
+      const ext = path.extname(file);
+      res.writeHead(200, {
+        "content-type": CONTENT_TYPES[ext] || "application/octet-stream",
+        "cache-control": "no-store",
+        "content-security-policy": CSP,
+      });
+      return res.end(fs.readFileSync(file));
+    }
+
+    const mode = modes.get(pathname);
+    if (mode === "fail") {
+      return sendJSON(500, { code: 50000, data: null, message: "forced failure: " + pathname });
+    }
+    let body = fixtureFor(pathname, url.searchParams);
+    if (body === undefined) {
+      return sendJSON(404, { code: 40400, data: null, message: "no fixture for " + pathname });
+    }
+    if (mode === "empty") body = emptied(body);
+    return sendJSON(200, { code: 0, data: body, message: "success" });
+  });
+
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const base = "http://127.0.0.1:" + server.address().port;
+
+  return {
+    base,
+    async setModes(obj) {
+      await fetch(base + "/__mode", { method: "POST", body: JSON.stringify(obj) });
+    },
+    async reset() {
+      await fetch(base + "/__reset");
+    },
+    async close() {
+      await new Promise((r) => server.close(r));
+    },
+  };
+}
+
+export async function launchBrowser() {
+  // Locally Playwright finds its cached Chromium; CI installs it via
+  // "npx playwright install chromium". CHROME_PATH allows a system browser.
+  return chromium.launch({
+    executablePath: process.env.CHROME_PATH || undefined,
+    args: ["--no-sandbox"],
+  });
+}
+
+export async function newPage(browser, base) {
+  const context = await browser.newContext();
+  // The console keeps its token in sessionStorage; seed it so whoami() succeeds
+  // without exercising the login form (that path has its own coverage).
+  await context.addInitScript(() => {
+    try { sessionStorage.setItem("ap_token", "ab".repeat(24)); } catch (e) { /* ignore */ }
+  });
+  const page = await context.newPage();
+  return page;
+}
+
+// Navigate to a view and wait until it rendered real content (no skeleton left).
+export async function gotoView(page, base, hash) {
+  await page.goto(base + "/console" + hash, { waitUntil: "domcontentloaded" });
+  await page.waitForFunction(() => {
+    const v = document.getElementById("view");
+    if (!v) return false;
+    if (v.querySelector(".skeleton")) return false;
+    return v.innerText.trim().length > 5;
+  }, null, { timeout: 15000 });
+}
+
+export const viewText = (page) => page.locator("#view").innerText();

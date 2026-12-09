@@ -50,6 +50,31 @@ jobs:
       - run: python3 scripts/check_deps.py
       - run: python3 scripts/validate_package.py
 
+  # Browser tests for the embedded console. Test-only node harness: the shipped
+  # console stays dependency-free (app.js is go:embed'ed verbatim, still no build
+  # step). The suite serves the repo's real console files against a stub API, so
+  # it needs no cluster and no token.
+  console-ui:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: test/console-ui/package-lock.json
+      - name: install harness deps
+        working-directory: test/console-ui
+        run: npm ci
+      # playwright-core ships no browser binary; install the exact revision it
+      # expects. Both versions must stay in lockstep (1.65.2 -> chromium 1255).
+      - name: install chromium for playwright-core
+        working-directory: test/console-ui
+        run: npx -y playwright@1.65.2 install --with-deps chromium
+      - name: block-degradation + virtual-list tests
+        working-directory: test/console-ui
+        run: npm test
+
   # P9: chart matrices (NetworkPolicy/PrometheusRule) enforced on every push —
   # previously manual-only local scripts.
   charts:

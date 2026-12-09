@@ -1,6 +1,6 @@
 fee1f5e76cebb8a0fc17feae876c450cb672119395909aeaa65a07700a45e7c4  ./.dockerignore
-49fc64f3d26650b301f7c6bf857c6ccf1763578e27cc2dc8b664935379e7405a  ./.github/workflows/contract-ci.yml
-30b280c84c2fa57f7ecc8a93cafabcbe386eb2083460b81c299fd11ae218316f  ./.gitignore
+0e805c4c19a8c363b86e4905a49864b9984987a46738c75c125e31f591c50328  ./.github/workflows/contract-ci.yml
+6a485f9a8fea08722c0dcc9bb840f19be5da64f832218b5b6b4c66a8955852d8  ./.gitignore
 339400077e29a12b56e512f6371d5309cb89f6ffe0e98e30a325288e3c243c7a  ./.hz
 09f522aacf85429179bd744e07edad4446dd66a03410d68e5c258c4785c0551a  ./Dockerfile
 8efa30c402ef18a5cbf9f3f52031be5c25d25bf9683b740fde68385708c192f3  ./Makefile
@@ -454,3 +454,9 @@ ed75bc66405bffe580af949bb35968098054982f33692ef264516305957bac3f  ./scripts/test
 c1d4881dbd1a3037c52b29f6c43aa51a44e8d2a10b06eef4fd1ba62f5b0f00ca  ./scripts/test_chart_rules.py
 b3e05cc55f87cc6c240fd3f112d2ceec92d0bb1ffc39b2de24ed5c70c5721bbf  ./scripts/test_chart_worker_profile.py
 82b62307296559ca6253afe486e5a33c0544ce0d7cfa8503c082d72de3a0c2c7  ./scripts/validate_package.py
+c4ec136a18684936331badf29c21c37759056e41e0fe19a0b27d8dd47ad18e45  ./test/console-ui/README.md
+29499e1199c55def0fea6d50e60384528913acb186e513a575517727e72a5e9e  ./test/console-ui/degrade.test.mjs
+7f5c2cbfecd5a1036143ddd238cffb59b3ed5d9b3bf0337f308edfde318684c5  ./test/console-ui/fixtures.mjs
+955608b8ad0b16641efc4fa14d963d9720d2e0507649bee01370b737b2db1ff2  ./test/console-ui/harness.mjs
+88d88e53f061b2f410b22e0d6f663a4ddcde2adbdbe75f163b33fa3d3981bffa  ./test/console-ui/package-lock.json
+fa677f7e9f65141e5bbbf44a24a21a890c39812415ac5fac8c4c79b9b4678ebf  ./test/console-ui/package.json

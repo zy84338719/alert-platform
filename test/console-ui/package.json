@@ -1,0 +1,12 @@
+{
+  "name": "alert-platform-console-ui-tests",
+  "private": true,
+  "type": "module",
+  "description": "Browser tests for the embedded console. Test-only: the shipped console stays dependency-free (go:embed of plain files).",
+  "scripts": {
+    "test": "node --test --test-concurrency=1"
+  },
+  "dependencies": {
+    "playwright-core": "^1.65.2"
+  }
+}

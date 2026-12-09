@@ -8,6 +8,8 @@ coverage.txt
 __pycache__/
 .gen/
 .dev/
+# Node test harness only (test/console-ui): the shipped console has no deps.
+node_modules/
 etc/local*.yaml
 .v2c/
 # 构建产物只锚定仓库根目录（否则会忽略 cmd/alert-api 等同名源码目录）
