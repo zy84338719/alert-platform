@@ -1271,7 +1271,7 @@ views.quality = {
     main.innerHTML =
       '<div class="card"><b>关联降噪对比（P12-009，最近 24h vs 1:1 基线）</b>' +
       '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-top:8px">' +
-      card("触发告警", noise.alerts_firing || 0, "firing 实例（窗口内）") +
+      card("触发告警", noise.alerts_firing || 0, "窗口内进入 firing 的实例（≠ 告警页的当前活跃）") +
       card("Incident", noise.incidents || 0, "基线 " + (noise.baseline_incidents || 0) + " · 降噪 " + fmtPct(noise.incident_reduction_rate)) +
       card("通知", noise.notifications_total || 0, "其中静默 " + (noise.notifications_suppressed || 0) + " · 降噪 " + fmtPct(noise.notification_reduction_rate)) +
       '</div></div>' +

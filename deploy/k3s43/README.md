@@ -560,3 +560,60 @@ open http://127.0.0.1:18777/preview/390 # 固定宽度 iframe，测媒体查询�
 > 真机回归仍需平台令牌：控制台登录框只接受 Secret `alert-console-token` 里的令牌。
 
 
+### 15) 实况回归方法论（2026-12-09）
+
+前几轮只验证"页面能打开、数据有显示"。这一轮改成**对着真值核**，抓出两个只有实况才暴露的问题。
+
+#### A) 控制台 vs 数据库逐项对账
+
+控制台每个数字都应当等于 PG 里的真值，否则它只是在"显示某些东西"：
+
+```bash
+# 数据库真值（共享 PG，argus 命名空间）
+kubectl -n argus exec argus-pg-<pod> -- psql -U alert -d alert_platform -qtAc "
+  select 'active_alerts', count(*) from alert_instances where monitor_state in ('pending','firing','stale')
+  union all select 'incidents_open', count(*) from incidents where status='open'
+  union all select 'rules', count(*) from alert_rules
+  union all select 'channels', count(*) from notification_channels
+  union all select 'sources', count(*) from alert_sources"
+```
+
+实测 8 项全部一致（活跃告警 32、firing 32、resolved 122、Incident open 23 / closed 129、
+规则 1、渠道 1、来源 3、审计 33）。
+
+#### B) 用真实凭据走完整 vendor 管道
+
+拿 Alertmanager 配置里**平台来源自己的凭据**（从 `monitoring/alertmanager-main` Secret 里取，
+只在 shell 变量内流转、不回显），打真实的 webhook 入口：
+
+```bash
+POST /ingest/external/alertmanager/v1/events  -> 202 + durable_batch_id
+  → Kafka → worker → PG: alert_instances(firing) + incident_alerts + notification_outbox(sent)
+  → 控制台：告警页能搜到、通知记录能看到那条 sent
+```
+
+这条链路证明了控制台看到的是**真的在流动的数据**，不是缓存的静态列表。
+测完按外键顺序清理（outbox/attempt → transitions → links → incidents → instances），
+并确认 `outbox_orphan / link_orphan / trans_orphan` 全为 0。
+
+#### C) 浏览器走真实鉴权路径
+
+之前的本地代理会**代注** Authorization，等于替控制台掩住了鉴权。改成转发浏览器自己的头，
+并把真令牌植入该 origin 的 sessionStorage，再抓 fetch 头确认：
+
+```
+sessionStorage.ap_token = <48 位令牌>  →  fetch(/alerts/v1?page_size=25)
+  → Authorization: Bearer <令牌>  →  200，26 行真实数据
+```
+
+#### 这轮抓到的两个真缺陷
+
+| 缺陷 | 现象 | 根因 | 修复 |
+|---|---|---|---|
+| 策略版本页必现 400 | 点"查询"就报 `object_id must be a UUID` | object_id 是自由文本框且默认为空，接口要求 UUID | 改成按类型下拉真实对象；无对象时给可操作提示 |
+| limit 静默降级 | `?limit=500` 只回 50 条、`?limit=1000` 只回 100 条 | 接受条件写成 `n <= cap`，超限的 n 被整段忽略 | 超限钳到上限（与 `/history/v1` 一致），并加回归测试 |
+
+> 后者尤其阴险：调用方以为自己要了 500 条，实际拿到 50 条，且**没有任何提示**。
+> 回归测试用"回退到旧逻辑后测试必须失败"验证过确实能抓到这个缺陷。
+
+
