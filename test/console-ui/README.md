@@ -10,8 +10,12 @@
 
 - **页面文件是真的** —— `index.html` / `app.js` / `theme.js` / `style.css` 每次请求从
   `internal/adapter/inbound/http/console/` 现读，测的是将要发布的那份代码；
-- **API 是桩** —— `harness.mjs` 起一个本地 HTTP 服务，按路径返回平台信封 `{code,data,message}` 的
-  固定数据，并支持把任意路径切成 `fail`（500）或 `empty`（结构不变、数组清空）。
+- **API 是桩，但会校验令牌** —— `harness.mjs` 起一个本地 HTTP 服务，按路径返回平台信封
+  `{code,data,message}` 的固定数据，支持把任意路径切成 `fail`（500）或 `empty`（结构不变、
+  数组清空）；除 `/version` 外都要求 `Bearer <TEST_TOKEN>`，否则 401。这样登录失败分支
+  才能被真正测到，而不是桩无条件放行。
+- **登录走真实表单** —— 每个用例先 `fill` 令牌框、点「登录」，等页头出现"已登录"再继续；
+  没有任何地方直接往 `sessionStorage` 写令牌。
 
 `/console` 响应带**与生产完全一致的 CSP**（`script-src 'self'; style-src 'self'` …）。
 这样一来，谁再把逻辑写成内联 `<script>` 或内联 `style`，测试环境会和线上一样静默失效——
@@ -54,6 +58,11 @@ npm test               # node --test
 | alertDetail / transitions 挂 | 告警本体正常，时间线报错 |
 | 虚拟列表 | 200 条只渲染窗口内的行，滚到底能取到第 200 条 |
 | CSP 样式 | `.cell-msg` 的 `white-space` 仍是 `nowrap`（class 生效） |
+| 登录 · 空提交 | 只提示"输入框是空的"，**一个 API 请求都不发**，也不写存储 |
+| 登录 · 错令牌（48 位） | 401 错误 + "本次提交 48 位"，且不落盘 |
+| 登录 · 短令牌 | 报出实际位数（"本次提交 3 位"） |
+| 登录 · 成功 | 显示"已登录"、写入 sessionStorage，**刷新后仍登录**并能打开视图 |
+| 登录 · 令牌到达 API | 桩记录到的 Bearer 长度是 48，且登录后授权计数增加 |
 
 ## 怎么证明测试是有效的
 
@@ -63,8 +72,10 @@ npm test               # node --test
 |---|---|
 | `views.system` 的 `settle()` 换回裸 `api()` | `system: edge down keeps the source inventory` 变红 |
 | 删掉 `.cell-msg` 的 `white-space: nowrap` | `styles that used to be inline …` 变红 |
+| `api()` 不再因 401 抛错 | `login: a wrong 48-hex token is rejected …` 变红 |
+| `setWho()` 不再写 sessionStorage | `login: the accepted token logs in and survives a reload` 变红 |
 
-还原后 12/12 通过。
+还原后 17/17 通过。
 
 ## CI
 
@@ -76,4 +87,4 @@ npm test               # node --test
 
 - 像素/布局回归（这是 DOM 行为测试，不是视觉回归）；
 - 真实后端契约（那是 Go 侧的 IDL + 契约测试）；
-- 登录表单输入路径（真实令牌不需要进测试；`sessionStorage` 直接预置）。
+- 真实凭据（测试用一个桩认可的假令牌走完整表单路径，不需要平台令牌）。

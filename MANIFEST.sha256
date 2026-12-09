@@ -454,9 +454,10 @@ ed75bc66405bffe580af949bb35968098054982f33692ef264516305957bac3f  ./scripts/test
 c1d4881dbd1a3037c52b29f6c43aa51a44e8d2a10b06eef4fd1ba62f5b0f00ca  ./scripts/test_chart_rules.py
 b3e05cc55f87cc6c240fd3f112d2ceec92d0bb1ffc39b2de24ed5c70c5721bbf  ./scripts/test_chart_worker_profile.py
 82b62307296559ca6253afe486e5a33c0544ce0d7cfa8503c082d72de3a0c2c7  ./scripts/validate_package.py
-c4ec136a18684936331badf29c21c37759056e41e0fe19a0b27d8dd47ad18e45  ./test/console-ui/README.md
+51abc1e5a74a7631d5e9f1a1f217ae011d5bceb652027a058acaf59452bdef42  ./test/console-ui/README.md
 29499e1199c55def0fea6d50e60384528913acb186e513a575517727e72a5e9e  ./test/console-ui/degrade.test.mjs
 7f5c2cbfecd5a1036143ddd238cffb59b3ed5d9b3bf0337f308edfde318684c5  ./test/console-ui/fixtures.mjs
-955608b8ad0b16641efc4fa14d963d9720d2e0507649bee01370b737b2db1ff2  ./test/console-ui/harness.mjs
+a1b017b0abbb6b71e225e599b811235910dde5942f6131e82c92b460f65dcdd9  ./test/console-ui/harness.mjs
+88abd0759603ec955798f0d38eb48d8ca78a31e2318b45be344874e96e5c4a3b  ./test/console-ui/login.test.mjs
 88d88e53f061b2f410b22e0d6f663a4ddcde2adbdbe75f163b33fa3d3981bffa  ./test/console-ui/package-lock.json
 fa677f7e9f65141e5bbbf44a24a21a890c39812415ac5fac8c4c79b9b4678ebf  ./test/console-ui/package.json

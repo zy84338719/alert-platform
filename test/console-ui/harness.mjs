@@ -18,6 +18,10 @@ import { fixtures, alertDetail, transitions } from "./fixtures.mjs";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CONSOLE_DIR = path.resolve(HERE, "../../internal/adapter/inbound/http/console");
 
+// The one token the stub accepts. Tests log in through the real form with it, so
+// nothing seeds sessionStorage behind the app's back.
+export const TEST_TOKEN = "ab".repeat(24);
+
 export const CSP =
   "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; " +
   "connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; " +
@@ -68,6 +72,8 @@ function fixtureFor(pathname, params) {
 
 export async function startServer() {
   const modes = new Map(); // pathname -> "fail" | "empty"
+  // What the API actually saw, so tests can prove the token reached the wire.
+  const seen = { authorized: 0, rejected: 0, lastAuthLen: 0 };
 
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, "http://127.0.0.1");
@@ -86,7 +92,15 @@ export async function startServer() {
     }
     if (pathname === "/__reset") {
       modes.clear();
+      // Also zero the observed-auth counters: they are server-wide state, and a
+      // test that asserts "nothing was authorized yet" needs a clean slate.
+      seen.authorized = 0;
+      seen.rejected = 0;
+      seen.lastAuthLen = 0;
       return sendJSON(200, { ok: true });
+    }
+    if (pathname === "/__state") {
+      return sendJSON(200, seen);
     }
 
     if (pathname === "/" || pathname === "/console") {
@@ -113,6 +127,21 @@ export async function startServer() {
       });
       return res.end(fs.readFileSync(file));
     }
+
+    // /version is unauthenticated on the platform (the footer reads it before
+    // login), everything else needs the token the form produced.
+    if (pathname === "/version") {
+      return sendJSON(200, { code: 0, data: fixtures["/version"], message: "success" });
+    }
+
+    const auth = String(req.headers.authorization || "");
+    const tokenOK = auth === "Bearer " + TEST_TOKEN;
+    seen.lastAuthLen = auth.startsWith("Bearer ") ? auth.length - 7 : 0;
+    if (!tokenOK) {
+      seen.rejected += 1;
+      return sendJSON(401, { code: 40101, data: null, message: "authentication required" });
+    }
+    seen.authorized += 1;
 
     const mode = modes.get(pathname);
     if (mode === "fail") {
@@ -152,15 +181,34 @@ export async function launchBrowser() {
   });
 }
 
-export async function newPage(browser, base) {
+// A page that is NOT logged in: the login form has to do it.
+export async function newBarePage(browser) {
   const context = await browser.newContext();
-  // The console keeps its token in sessionStorage; seed it so whoami() succeeds
-  // without exercising the login form (that path has its own coverage).
-  await context.addInitScript(() => {
-    try { sessionStorage.setItem("ap_token", "ab".repeat(24)); } catch (e) { /* ignore */ }
-  });
-  const page = await context.newPage();
+  return context.newPage();
+}
+
+// Type a token into the form and submit it, exactly like an operator would
+// (fill + click; no DOM value assignment, so the console's own onsubmit runs).
+export async function submitLogin(page, token) {
+  await page.locator("#token").fill(token);
+  await page.locator("#login button[type=submit]").click();
+}
+
+export async function login(page, base, token = TEST_TOKEN) {
+  await page.goto(base + "/console", { waitUntil: "domcontentloaded" });
+  await page.waitForSelector("#token", { state: "visible" });
+  await submitLogin(page, token);
+  await page.waitForFunction(() => {
+    const w = document.getElementById("whoami");
+    return !!(w && w.textContent.trim().length > 0);
+  }, null, { timeout: 15000 });
   return page;
+}
+
+// Logged in through the real form — no sessionStorage seeding anywhere.
+export async function newPage(browser, base) {
+  const page = await newBarePage(browser);
+  return login(page, base);
 }
 
 // Navigate to a view and wait until it rendered real content (no skeleton left).
