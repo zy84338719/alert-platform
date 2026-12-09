@@ -777,3 +777,55 @@ script-src 'self'
 > 尤其别指望控制台会报错——CSP 违规不进 `console.*`，只能靠行为验证（改设置 → 刷新 → 看结果）。
 
 
+### 18) 控制台传输与降级优化（2026-12-09）
+
+先体检再动手。8 次采样的后端延迟（p50 / max）：
+
+| 接口 | p50 | max |
+|---|---|---|
+| `/alerts/v1?page_size=25` | 28ms | 181ms |
+| `/incidents/v1?status=open` | 19ms | 184ms |
+| `/notifications/v1?status=failed` | 29ms | 231ms |
+| `/audit/v1?limit=500` | 21ms | 181ms |
+| `/metrics/v1/query` | 20ms | 159ms |
+
+后端不是瓶颈（数据量也就几百行），所以没有为了"优化"去加索引。真正浪费在三处：
+
+#### A) 静态资源不压缩
+
+控制台四个文件原样出网，实测首屏 **113,059 B**。改成启动时一次性 gzip（嵌入字节在进程生命周期内不变，逐请求压缩纯属浪费 CPU）：
+
+| 文件 | raw | gzip |
+|---|---|---|
+| app.js | 85,676 | **25,617** |
+| style.css | 17,780 | **4,679** |
+| index.html | 8,536 | **2,587** |
+| theme.js | 1,067 | **664** |
+
+首屏 **113,059 → 33,547 B（−70%）**。用 `Vary: Accept-Encoding` 防止共享缓存混用两种形态，`gzip;q=0` 时回退明文。
+
+#### B) 全站 `no-store`，每次都重下
+
+原来四个文件一律 `Cache-Control: no-store`。对入口是对的（它引用其他资源，必须与运行中的二进制一致），对资源是纯浪费。改成：
+
+- `index.html` → `no-store`（入口永不复用）；
+- 其余 → `Cache-Control: no-cache` + `ETag`（内容 sha256 前 8 字节）。
+
+于是重复访问是 **304（几十字节）** 而不是 112KB；而新构建的字节变了，ETag 就变，自动回落 200 取新字节——"绝不发旧代码"这条不变量仍然成立，只是从"禁止缓存"换成了"按内容寻址"。
+
+#### C) 单接口失败 → 整页白屏
+
+首页 `views.home.render` 用 `Promise.all` 并发取 6 个接口，而 `route()` 的兜底是：
+
+```js
+view.render(main, parts[1]).catch((e) => { main.innerHTML = errorHTML("加载失败：" + e.message); });
+```
+
+即**任一接口 5xx/超时，整个总览被一张"加载失败"替换**——恰好是 on-call 最需要"看到哪些还在工作"的时刻。改成每个卡片独立降级：失败的那块显示 `—` + "接口不可用"，其余照常渲染。特别注意**不能显示 0**——0 会被读成"一切正常"，比报错更危险。
+
+#### 防回归
+
+`console_test.go` 新增三条：gzip 协商（含 `q=0` 拒绝）、ETag 304 与陈旧 ETag 回落 200、shell 必须 `no-store`。
+把旧的 `console.go` 换回来跑，前两条必失败（`Content-Encoding = ""`、`no ETag`），恢复后全绿。
+
+

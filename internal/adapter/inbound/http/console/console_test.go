@@ -2,6 +2,7 @@ package console
 
 import (
 	"io/fs"
+	"net/http"
 	"regexp"
 	"strings"
 	"testing"
@@ -80,5 +81,78 @@ func TestThemeBootstrapServed(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Fatalf("theme.js lost %q — the pre-paint contract is broken", want)
 		}
+	}
+}
+
+// The console is embedded, so its bytes are fixed for the life of the process:
+// preparing gzip once at startup is free per request. Measured on the 43
+// cluster, app.js used to cross the wire at its full 84 KB on every load.
+func TestAssetsAreCompressed(t *testing.T) {
+	h := server.New()
+	Register(h)
+
+	plain := ut.PerformRequest(h.Engine, "GET", "/console/app.js", nil)
+	if plain.Code != http.StatusOK {
+		t.Fatalf("plain GET = %d, want 200", plain.Code)
+	}
+	gz := ut.PerformRequest(h.Engine, "GET", "/console/app.js", nil,
+		ut.Header{Key: "Accept-Encoding", Value: "gzip, deflate, br"})
+	if got := string(gz.Header().Peek("Content-Encoding")); got != "gzip" {
+		t.Fatalf("Content-Encoding = %q, want gzip", got)
+	}
+	if gz.Body.Len() >= plain.Body.Len() {
+		t.Fatalf("gzip body %d bytes is not smaller than raw %d", gz.Body.Len(), plain.Body.Len())
+	}
+	if got := string(gz.Header().Peek("Vary")); got != "Accept-Encoding" {
+		t.Fatalf("Vary = %q, want Accept-Encoding (a shared cache must not mix the two forms)", got)
+	}
+	// A client that explicitly refuses gzip must get the raw bytes.
+	refused := ut.PerformRequest(h.Engine, "GET", "/console/app.js", nil,
+		ut.Header{Key: "Accept-Encoding", Value: "gzip;q=0"})
+	if got := string(refused.Header().Peek("Content-Encoding")); got != "" {
+		t.Fatalf("gzip;q=0 got Content-Encoding %q, want none", got)
+	}
+}
+
+// Revalidation is what makes the asset cacheable without risking a stale build:
+// same bytes answer 304, a new build has a different ETag and answers 200.
+func TestAssetsRevalidateWithETag(t *testing.T) {
+	h := server.New()
+	Register(h)
+
+	first := ut.PerformRequest(h.Engine, "GET", "/console/app.js", nil)
+	etag := string(first.Header().Peek("ETag"))
+	if etag == "" {
+		t.Fatal("no ETag on a console asset")
+	}
+	if cc := string(first.Header().Peek("Cache-Control")); cc != "no-cache" {
+		t.Fatalf("Cache-Control = %q, want no-cache (must revalidate, may be reused)", cc)
+	}
+
+	again := ut.PerformRequest(h.Engine, "GET", "/console/app.js", nil,
+		ut.Header{Key: "If-None-Match", Value: etag})
+	if again.Code != http.StatusNotModified {
+		t.Fatalf("If-None-Match = %d, want 304", again.Code)
+	}
+	if again.Body.Len() != 0 {
+		t.Fatalf("304 carried %d body bytes, want 0", again.Body.Len())
+	}
+
+	stale := ut.PerformRequest(h.Engine, "GET", "/console/app.js", nil,
+		ut.Header{Key: "If-None-Match", Value: "\"0000000000000000\""})
+	if stale.Code != http.StatusOK {
+		t.Fatalf("stale ETag = %d, want 200 with fresh bytes", stale.Code)
+	}
+}
+
+// The shell names the assets, so it alone must stay uncacheable; everything else
+// can revalidate.
+func TestShellIsNeverCached(t *testing.T) {
+	h := server.New()
+	Register(h)
+
+	w := ut.PerformRequest(h.Engine, "GET", "/console", nil)
+	if cc := string(w.Header().Peek("Cache-Control")); cc != "no-store" {
+		t.Fatalf("shell Cache-Control = %q, want no-store", cc)
 	}
 }

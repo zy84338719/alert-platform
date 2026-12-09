@@ -259,27 +259,33 @@ const views = {};
 
 views.home = {
   async render(main) {
+    // Each card degrades on its own. On-call opens this page to see what IS
+    // working right now, so one unavailable endpoint (a 500, a timeout) must not
+    // replace the whole dashboard with a single error card — which is what the
+    // old Promise.all + route() catch did. A failing block shows "—" and says the
+    // endpoint is unavailable, never a zero that reads like "all clear".
+    const opt = (p) => p.then((v) => v, () => null);
     const [alerts, critical, incidents, notifFailed, edges, sources] = await Promise.all([
-      api("GET", "/alerts/v1?page_size=1"),
-      api("GET", "/alerts/v1?severity=SEVERITY_CRITICAL&page_size=1"),
-      api("GET", "/incidents/v1?status=open"),
-      api("GET", "/notifications/v1?status=failed"),
-      api("GET", "/edge/v1/status"),
-      api("GET", "/sources/v1"),
+      opt(api("GET", "/alerts/v1?page_size=1")),
+      opt(api("GET", "/alerts/v1?severity=SEVERITY_CRITICAL&page_size=1")),
+      opt(api("GET", "/incidents/v1?status=open")),
+      opt(api("GET", "/notifications/v1?status=failed")),
+      opt(api("GET", "/edge/v1/status")),
+      opt(api("GET", "/sources/v1")),
     ]);
-    const degraded = (sources.sources || []).filter((x) => x.health_status !== "ok").length;
-    const edgeRows = (edges.edges || []).map((e) =>
+    const degraded = sources ? (sources.sources || []).filter((x) => x.health_status !== "ok").length : null;
+    const edgeRows = edges ? (edges.edges || []).map((e) =>
       "<div>" + esc(e.source_id.slice(0, 8)) + "… 缓冲 " + fmtBytes(e.wal_bytes) +
-      " · 待确认 " + e.wal_pending + " 条 · " + esc(e.updated_at) + "</div>").join("");
+      " · 待确认 " + e.wal_pending + " 条 · " + esc(e.updated_at) + "</div>").join("") : "";
     main.innerHTML =
       '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px">' +
-      card("当前告警", alerts.total_estimate ?? 0, "活跃实例（pending/firing/stale）") +
-      card("严重告警", critical.total_estimate ?? 0, "CRITICAL 等级") +
-      card("故障 Incident", (incidents.incidents || []).length, "处置状态 open") +
-      card("通知失败", (notifFailed.tasks || []).length, "failed（含退避重试中）") +
-      card("来源健康", degraded === 0 ? "全部正常" : (degraded + " 异常"), "health_status 非 ok 的来源数") +
+      card("当前告警", alerts ? (alerts.total_estimate ?? 0) : "—", alerts ? "活跃实例（pending/firing/stale）" : "接口不可用") +
+      card("严重告警", critical ? (critical.total_estimate ?? 0) : "—", critical ? "CRITICAL 等级" : "接口不可用") +
+      card("故障 Incident", incidents ? (incidents.incidents || []).length : "—", incidents ? "处置状态 open" : "接口不可用") +
+      card("通知失败", notifFailed ? (notifFailed.tasks || []).length : "—", notifFailed ? "failed（含退避重试中）" : "接口不可用") +
+      card("来源健康", sources ? (degraded === 0 ? "全部正常" : (degraded + " 异常")) : "—", sources ? "health_status 非 ok 的来源数" : "接口不可用") +
       '</div><div class="card mt"><b>Edge 缓冲水位</b>' +
-      (edgeRows || '<span class="muted">无 edge 上报（Edge 接入后每分钟心跳）。</span>') +
+      (edges ? (edgeRows || '<span class="muted">无 edge 上报（Edge 接入后每分钟心跳）。</span>') : '<span class="error">接口不可用</span>') +
       "</div>" +
       '<div class="card mt"><b>趋势（近 1 小时）</b><span class="muted"> — 平台自身指标，来自指标中心；本页每 30s 自动刷新</span></div>' +
       '<div id="home-trends" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px"></div>' +
