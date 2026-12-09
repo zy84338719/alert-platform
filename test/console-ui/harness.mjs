@@ -182,8 +182,8 @@ export async function launchBrowser() {
 }
 
 // A page that is NOT logged in: the login form has to do it.
-export async function newBarePage(browser) {
-  const context = await browser.newContext();
+export async function newBarePage(browser, contextOptions = {}) {
+  const context = await browser.newContext(contextOptions);
   return context.newPage();
 }
 

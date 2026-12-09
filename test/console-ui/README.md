@@ -63,6 +63,15 @@ npm test               # node --test
 | 登录 · 短令牌 | 报出实际位数（"本次提交 3 位"） |
 | 登录 · 成功 | 显示"已登录"、写入 sessionStorage，**刷新后仍登录**并能打开视图 |
 | 登录 · 令牌到达 API | 桩记录到的 Bearer 长度是 48，且登录后授权计数增加 |
+| 主题 · 无存储偏好 | OS 深色→`dark`、OS 浅色→`light`（守住内联脚本被 CSP 丢弃那次回归） |
+| 主题 · 显式选择 | 点切换后 `localStorage` 落盘，刷新仍是深色（存储优先于 OS） |
+| 轮询 · 健康 | 推进时钟一个周期后「更新于」前进，绿点亮 |
+| 轮询 · 故障→恢复 | 全失败时「刷新失败 · 上次成功 hh:mm:ss」且绿点熄灭；恢复后自动回到「更新于」 |
+
+> 轮询相关的用例用 `page.clock` 冻结时间后 `fastForward` 推进一个周期，避免真的等 30 秒。
+> 冻结时钟后 Playwright 的 `waitFor*` 会在页面内轮询而卡住，所以这些用例改为在 Node 侧
+> 轮询 + `evaluate` 读 DOM；并且视图要在 `clock.install()` 之后重新渲染一次，否则它的
+> `setInterval` 建在打补丁之前，`fastForward` 推不动它。
 
 ## 怎么证明测试是有效的
 
@@ -74,8 +83,10 @@ npm test               # node --test
 | 删掉 `.cell-msg` 的 `white-space: nowrap` | `styles that used to be inline …` 变红 |
 | `api()` 不再因 401 抛错 | `login: a wrong 48-hex token is rejected …` 变红 |
 | `setWho()` 不再写 sessionStorage | `login: the accepted token logs in and survives a reload` 变红 |
+| 主题脚本改回内联（CSP 会丢弃） | **两条**主题用例同时变红 |
+| `stampRefreshFailed` 退回只写"刷新失败" | `auto-refresh: a failing poll keeps the last success time …` 变红 |
 
-还原后 17/17 通过。
+还原后 21/21 通过，且 `app.js` / `index.html` 与 HEAD 哈希一致。
 
 ## CI
 
