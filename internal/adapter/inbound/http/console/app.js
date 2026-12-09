@@ -190,6 +190,171 @@ function enhance(root) {
   });
 }
 
+// ---------------------------------------------------------------- virtual list
+// The audit (up to 500 rows) and notification (up to 200) tables used to put
+// every row in the DOM. That is survivable at today's caps — measurement put a
+// 500-row audit render in the tens of milliseconds — but the cost is linear in
+// the server-side limit, so the ceiling moves the moment someone raises it.
+//
+// This renders the rows near the viewport plus two spacer rows that keep the
+// scroll range honest, so the scrollbar behaves exactly as before.
+//
+// Row heights are MEASURED, not assumed: the audit "details" cell is
+// pre-wrapped JSON, so rows differ in height and any fixed-height assumption
+// would drift. Unmeasured rows use the running average and each rendered
+// window corrects it.
+//
+// Above 900px wide CSS bounds .table-wrap (max-height 70vh) and it scrolls; at
+// or below that it becomes unbounded and the PAGE scrolls instead — windowing
+// would then be wrong, so that case renders everything.
+function virtualTable(mount, opts) {
+  const items = opts.items || [];
+  const cols = opts.headers.length;
+  const overscan = 6;
+  const avg = { v: opts.rowHeight || 44 };
+  let winFirst = -1;
+  let winLast = -1;
+
+  const scroll = document.createElement("div");
+  scroll.className = "table-wrap";
+  const table = document.createElement("table");
+  const thead = document.createElement("thead");
+  const tbody = document.createElement("tbody");
+  thead.innerHTML = "<tr>" + opts.headers.map(function (h) {
+    return '<th scope="col">' + h + "</th>";
+  }).join("") + "</tr>";
+  table.appendChild(thead);
+  table.appendChild(tbody);
+  scroll.appendChild(table);
+
+  mount.innerHTML = "";
+  mount.appendChild(scroll);
+  if (opts.footerHtml) {
+    const foot = document.createElement("p");
+    foot.className = "muted";
+    foot.innerHTML = opts.footerHtml;
+    mount.appendChild(foot);
+  }
+
+  const heights = new Array(items.length).fill(0);
+  let destroyed = false;
+  let corrections = 0;
+
+  function offsets() {
+    const off = new Array(items.length + 1);
+    off[0] = 0;
+    for (let i = 0; i < items.length; i++) off[i + 1] = off[i] + (heights[i] || avg.v);
+    return off;
+  }
+  function bounded() { return getComputedStyle(scroll).maxHeight !== "none"; }
+  // A <td style="height:Npx"> is NOT reliable: Chrome collapsed an 7480px cell
+  // to 16px here (measured). An inner block element with an explicit height does
+  // expand the row, which is what keeps the scroll range honest.
+  // CSP is style-src 'self', which DROPS every inline style attribute — measured:
+  // a td written with padding:0 still computed 8px, and a div written with
+  // height:1006px computed 0px. CSSOM writes (el.style.x = ...) are not
+  // restricted, so the spacer is built as DOM and sized through element.style.
+  function spacer(h) {
+    const tr = document.createElement("tr");
+    tr.className = "vspacer";
+    tr.setAttribute("aria-hidden", "true");
+    const td = document.createElement("td");
+    td.colSpan = cols;
+    td.className = "vspacer-cell";
+    const box = document.createElement("div");
+    box.className = "vspacer-box";
+    box.style.height = Math.round(h) + "px";
+    td.appendChild(box);
+    tr.appendChild(td);
+    return tr;
+  }
+
+  function paint() {
+    if (destroyed) return;
+    if (!items.length) {
+      tbody.innerHTML = '<tr><td colspan="' + cols + '" class="muted">' +
+        (opts.emptyText || "无数据。") + "</td></tr>";
+      return;
+    }
+    const all = !bounded();
+    const off = offsets();
+    const total = off[items.length];
+    const viewH = all ? total : (scroll.clientHeight || 480);
+    const top = all ? 0 : scroll.scrollTop;
+
+    let lo = 0;
+    let hi = items.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (off[mid + 1] > top) hi = mid; else lo = mid + 1;
+    }
+    let a = all ? 0 : Math.max(0, lo - overscan);
+    let b = a;
+    const limit = top + viewH + overscan * avg.v;
+    while (b < items.length && off[b] < limit) b++;
+    b = all ? items.length : Math.min(items.length, b + overscan);
+    if (a === winFirst && b === winLast) return;
+    winFirst = a;
+    winLast = b;
+
+    let html = "";
+    for (let i = a; i < b; i++) html += opts.renderRow(items[i], i);
+    tbody.innerHTML = html;
+    if (!all && off[a] > 0) tbody.insertBefore(spacer(off[a]), tbody.firstChild);
+    if (!all && total - off[b] > 0) tbody.appendChild(spacer(total - off[b]));
+
+    // Measure what was just rendered so the next window lands correctly.
+    let sum = 0;
+    let n = 0;
+    for (let k = 0; k < tbody.children.length; k++) {
+      const tr = tbody.children[k];
+      if (tr.classList.contains("vspacer")) continue;
+      const h = tr.getBoundingClientRect().height;
+      heights[a + n] = h;
+      sum += h;
+      n++;
+    }
+    const avgBefore = avg.v;
+    if (n) avg.v = sum / n;
+    if (opts.afterRender) opts.afterRender(tbody);
+
+    // First paint has no measurements, so the spacers are sized from the seed
+    // estimate. Once real heights are known the scroll range is off until the
+    // next scroll; settle it once (bounded, so a table with wildly uneven rows
+    // cannot ping-pong).
+    if (corrections < 2 && Math.abs(avg.v - avgBefore) > 1) {
+      corrections++;
+      requestAnimationFrame(function () { if (!destroyed) { winFirst = -1; paint(); } });
+    }
+  }
+
+  let raf = 0;
+  scroll.addEventListener("scroll", function () {
+    if (raf) return;
+    corrections = 0;
+    raf = requestAnimationFrame(function () { raf = 0; paint(); });
+  }, { passive: true });
+  const onResize = function () {
+    // Leaving the view detaches the mount but leaves this listener behind;
+    // drop it rather than repainting a detached table.
+    if (!mount.isConnected) { window.removeEventListener("resize", onResize); return; }
+    winFirst = -1;
+    paint();
+  };
+  window.addEventListener("resize", onResize);
+
+  paint();
+  return {
+    repaint: function () { winFirst = -1; paint(); },
+    destroy: function () {
+      destroyed = true;
+      window.removeEventListener("resize", onResize);
+      if (raf) cancelAnimationFrame(raf);
+      mount.innerHTML = "";
+    },
+  };
+}
+
 function watchView() {
   const v = document.getElementById("view");
   if (!v) return;
@@ -278,7 +443,7 @@ views.home = {
       "<div>" + esc(e.source_id.slice(0, 8)) + "… 缓冲 " + fmtBytes(e.wal_bytes) +
       " · 待确认 " + e.wal_pending + " 条 · " + esc(e.updated_at) + "</div>").join("") : "";
     main.innerHTML =
-      '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px">' +
+      '<div class="kpi-grid">' +
       card("当前告警", alerts ? (alerts.total_estimate ?? 0) : "—", alerts ? "活跃实例（pending/firing/stale）" : "接口不可用") +
       card("严重告警", critical ? (critical.total_estimate ?? 0) : "—", critical ? "CRITICAL 等级" : "接口不可用") +
       card("故障 Incident", incidents ? (incidents.incidents || []).length : "—", incidents ? "处置状态 open" : "接口不可用") +
@@ -288,7 +453,7 @@ views.home = {
       (edges ? (edgeRows || '<span class="muted">无 edge 上报（Edge 接入后每分钟心跳）。</span>') : '<span class="error">接口不可用</span>') +
       "</div>" +
       '<div class="card mt"><b>趋势（近 1 小时）</b><span class="muted"> — 平台自身指标，来自指标中心；本页每 30s 自动刷新</span></div>' +
-      '<div id="home-trends" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px"></div>' +
+      '<div id="home-trends" class="chart-grid"></div>' +
       '<div class="card mt"><b>活跃告警分布（按命名空间）</b><div id="dist-body" class="mt"><span class="muted">统计中…</span></div></div>';
     loadHomeTrends();
     loadHomeDist();
@@ -371,10 +536,11 @@ async function loadHomeDist() {
     if (!rows.length) { box.innerHTML = '<span class="muted">无 firing 告警。</span>'; return true; }
     const max = rows[0][1];
     box.innerHTML = rows.map(([ns, n]) =>
-      '<div style="display:flex;align-items:center;gap:10px;margin:3px 0">' +
-      '<span class="muted" style="width:170px;text-align:right">' + esc(ns) + "</span>" +
-      '<span style="display:inline-block;height:12px;border-radius:3px;background:#2563eb;width:' +
-      (Math.max(4, Math.round((n / max) * 240))) + 'px"></span><b>' + n + "</b></div>").join("");
+      '<div class="dist-row">' +
+      '<span class="muted dist-label">' + esc(ns) + "</span>" +
+      '<span class="dist-bar" data-w="' + Math.max(4, Math.round((n / max) * 240)) + '"></span><b>' + n + "</b></div>").join("");
+    // Widths have to come from CSSOM: the CSP drops inline style attributes.
+    box.querySelectorAll(".dist-bar").forEach((b) => { b.style.width = b.dataset.w + "px"; });
     return true;
   } catch (e) {
     box.innerHTML = '<span class="error">' + esc(e.message) + "</span>";
@@ -438,30 +604,11 @@ views.notifications = {
       '<span class="muted">只有 failed 的任务可以重发</span></form></div>' +
       '<div id="nlist"><p class="muted">加载中…</p></div>';
 
-    const load = async () => {
-      const q = Object.fromEntries(new FormData(document.getElementById("nf")));
-      const params = new URLSearchParams(Object.entries(q).filter((kv) => kv[1]));
-      const box = document.getElementById("nlist");
-      const d = await api("GET", "/notifications/v1?" + params.toString());
-      const list = d.tasks || [];
-      const rows = list.map((t) => {
-        const cls = t.status === "sent" ? "resolved" : (t.status === "failed" ? "firing" : "pending");
-        const canReplay = t.status === "failed";
-        return "<tr><td>" + esc(t.created_at) + "</td><td>" + esc(t.notification_type) + "</td>" +
-          '<td><span class="badge ' + cls + '">' + esc(t.status) + "</span></td>" +
-          "<td>" + esc(String(t.attempts)) + "</td>" +
-          "<td>" + esc(t.receiver_id || "—") + "</td>" +
-          '<td style="max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' +
-          esc(t.message || "") + "</td>" +
-          '<td class="row-actions">' +
-          (canReplay ? '<button data-replay="' + esc(t.task_id || t.id) + '">重发</button>' : "") +
-          "</td></tr>";
-      }).join("");
-      box.innerHTML =
-        "<table><tr><th>时间</th><th>类型</th><th>状态</th><th>尝试</th><th>接收人</th><th>消息</th><th></th></tr>" +
-        (rows || '<tr><td colspan="7" class="muted">无投递记录。</td></tr>') + "</table>" +
-        '<p class="muted">共 ' + list.length + " 条（最多 " + esc(String(q.limit || 50)) + "）</p>";
-      box.querySelectorAll("button[data-replay]").forEach((b) => {
+    // Rows are re-created on every window paint, so the replay handlers must be
+    // (re)bound after each render rather than once per data load.
+    let nfVT = null;
+    const bindReplay = (scope) => {
+      scope.querySelectorAll("button[data-replay]").forEach((b) => {
         b.onclick = async () => {
           b.disabled = true;
           try {
@@ -473,6 +620,36 @@ views.notifications = {
             toast("重发失败：" + e.message + "（只有 failed 任务可重发）", true);
           }
         };
+      });
+    };
+
+    const load = async () => {
+      const q = Object.fromEntries(new FormData(document.getElementById("nf")));
+      const params = new URLSearchParams(Object.entries(q).filter((kv) => kv[1]));
+      const box = document.getElementById("nlist");
+      const d = await api("GET", "/notifications/v1?" + params.toString());
+      const list = d.tasks || [];
+      if (nfVT) nfVT.destroy();
+      nfVT = virtualTable(box, {
+        headers: ["时间", "类型", "状态", "尝试", "接收人", "消息", ""],
+        items: list,
+        rowHeight: 40,
+        emptyText: "无投递记录。",
+        footerHtml: "共 " + list.length + " 条（最多 " + esc(String(q.limit || 50)) + "）",
+        renderRow: (t) => {
+          const cls = t.status === "sent" ? "resolved" : (t.status === "failed" ? "firing" : "pending");
+          const canReplay = t.status === "failed";
+          return "<tr><td>" + esc(t.created_at) + "</td><td>" + esc(t.notification_type) + "</td>" +
+            '<td><span class="badge ' + cls + '">' + esc(t.status) + "</span></td>" +
+            "<td>" + esc(String(t.attempts)) + "</td>" +
+            "<td>" + esc(t.receiver_id || "—") + "</td>" +
+            '<td class="cell-msg">' +
+            esc(t.message || "") + "</td>" +
+            '<td class="row-actions">' +
+            (canReplay ? '<button data-replay="' + esc(t.task_id || t.id) + '">重发</button>' : "") +
+            "</td></tr>";
+        },
+        afterRender: bindReplay,
       });
     };
     document.getElementById("nf").onsubmit = (e) => {
@@ -920,6 +1097,7 @@ window.toggleChannel = async function (id, enabled) {
 views.audit = {
   async render(main) {
     let entries = [];
+    let auditVT = null;
     const render = () => {
       const actor = (document.getElementById("aactor").value || "").trim().toLowerCase();
       const kw = (document.getElementById("akw").value || "").trim().toLowerCase();
@@ -931,15 +1109,19 @@ views.audit = {
           JSON.stringify(e.details || {})).toLowerCase();
         return okActor && (!kw || blob.includes(kw));
       });
-      const rows = matched.map((e) =>
-        "<tr><td>" + esc(e.created_at) + "</td><td>" + esc(e.actor_id) + "</td>" +
-        "<td><code>" + esc(e.operation) + "</code></td>" +
-        "<td>" + esc(e.object_type) + ":<code>" + esc(String(e.object_id || "").slice(0, 8)) + "…</code></td>" +
-        '<td><code class="cell-json">' + esc(JSON.stringify(e.details || {})) + "</code></td></tr>").join("");
-      document.getElementById("alist").innerHTML =
-        "<table><tr><th>时间</th><th>操作者</th><th>操作</th><th>对象</th><th>详情</th></tr>" +
-        (rows || '<tr><td colspan="5" class="muted">无匹配审计记录。</td></tr>') + "</table>" +
-        '<p class="muted">显示 ' + matched.length + " / " + entries.length + " 条（在最近拉取的记录内过滤）</p>";
+      if (auditVT) auditVT.destroy();
+      auditVT = virtualTable(document.getElementById("alist"), {
+        headers: ["时间", "操作者", "操作", "对象", "详情"],
+        items: matched,
+        rowHeight: 46,
+        emptyText: "无匹配审计记录。",
+        footerHtml: "显示 " + matched.length + " / " + entries.length + " 条（在最近拉取的记录内过滤）",
+        renderRow: (e) =>
+          "<tr><td>" + esc(e.created_at) + "</td><td>" + esc(e.actor_id) + "</td>" +
+          "<td><code>" + esc(e.operation) + "</code></td>" +
+          "<td>" + esc(e.object_type) + ":<code>" + esc(String(e.object_id || "").slice(0, 8)) + "…</code></td>" +
+          '<td><code class="cell-json">' + esc(JSON.stringify(e.details || {})) + "</code></td></tr>",
+      });
     };
     main.innerHTML =
       '<div class="card"><form class="inline" id="af">' +
@@ -1194,7 +1376,7 @@ views.simulate = {
         });
         const dec = d.decisions || [];
         out.innerHTML =
-          '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px">' +
+          '<div class="kpi-grid-sm">' +
           card("回放事件", d.evaluated || 0, "跳过 " + (d.skipped || 0) + "（occurrence 等）") +
           card("路由/静默", (d.route_count || 0) + " / " + (d.silence_count || 0), "参与评估的策略数") +
           card("升级预览", (d.escalation_preview || []).length, "窗口末会升级的 incident") + "</div>" +
@@ -1292,7 +1474,7 @@ views.quality = {
     const days = daily.days || [];
     main.innerHTML =
       '<div class="card"><b>关联降噪对比（P12-009，最近 24h vs 1:1 基线）</b>' +
-      '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-top:8px">' +
+      '<div class="kpi-grid-sm mt">' +
       card("触发告警", noise.alerts_firing || 0, "窗口内进入 firing 的实例（≠ 告警页的当前活跃）") +
       card("Incident", noise.incidents || 0, "基线 " + (noise.baseline_incidents || 0) + " · 降噪 " + fmtPct(noise.incident_reduction_rate)) +
       card("通知", noise.notifications_total || 0, "其中静默 " + (noise.notifications_suppressed || 0) + " · 降噪 " + fmtPct(noise.notification_reduction_rate)) +
