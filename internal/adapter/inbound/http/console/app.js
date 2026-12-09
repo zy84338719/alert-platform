@@ -1069,30 +1069,81 @@ function fmtPct(x) { return (Number(x || 0) * 100).toFixed(1) + "%"; }
 
 views.governance = {
   async render(main) {
+    // The API rejects a non-UUID object_id with 400, so the form must not let
+    // the operator paste an arbitrary string and get a raw server error. Pick
+    // the object from the live lists instead: that is where the console
+    // already knows the IDs.
+    const objects = { route: [], silence: [], channel: [] };
+    const loadObjects = async (type) => {
+      try {
+        if (type === "route") {
+          const d = await api("GET", "/policies/v1/routes");
+          objects.route = (d.routes || []).map((x) => ({ id: x.policy_id, label: x.name || String(x.policy_id).slice(0, 8) }));
+        } else if (type === "silence") {
+          const d = await api("GET", "/policies/v1/silences?include_expired=true");
+          objects.silence = (d.silences || []).map((x) => ({
+            id: x.silence_id,
+            label: (x.reason ? x.reason + " · " : "") + String(x.silence_id).slice(0, 8),
+          }));
+        } else {
+          const d = await api("GET", "/channels/v1");
+          objects.channel = (d.channels || []).map((x) => ({ id: x.channel_id, label: x.name }));
+        }
+      } catch (e) { objects[type] = []; }
+    };
+    await Promise.all([loadObjects("route"), loadObjects("silence"), loadObjects("channel")]);
+
+    const opts = (type) => objects[type].map((o) =>
+      '<option value="' + esc(o.id) + '">' + esc(o.label) + "</option>").join("");
+    const TYPE_LABEL = { route: "路由", silence: "静默", channel: "渠道" };
     main.innerHTML = `
       <div class="card"><b>策略版本历史（P12-004）</b>
         <form class="inline" id="gv">
-          <label>对象类型<select name="object_type"><option>route</option><option>silence</option><option>channel</option></select></label>
-          <label>对象 ID<input name="object_id" size="40" placeholder="policy_id / silence_id / channel_id"></label>
+          <label>对象类型<select name="object_type" id="gv-type">
+            <option value="route">路由</option><option value="silence">静默</option><option value="channel">渠道</option>
+          </select></label>
+          <label>对象<select name="object_id" id="gv-object" style="min-width:240px"></select></label>
           <label>条数<input name="limit" type="number" value="20" style="width:80px"></label>
           <button class="primary">查询</button>
         </form>
-        <p class="muted">route/silence 需要 policies:read，channel 需要 channels:read；结果按版本倒序。</p></div>
+        <p class="muted" id="gv-hint">route/silence 需要 policies:read，channel 需要 channels:read；结果按版本倒序。</p></div>
       <div id="gvout"></div>`;
+
+    const typeSel = document.getElementById("gv-type");
+    const objSel = document.getElementById("gv-object");
+    const hint = document.getElementById("gv-hint");
+    const fillObjects = () => {
+      const type = typeSel.value;
+      objSel.innerHTML = objects[type].length
+        ? opts(type)
+        : '<option value="">（当前没有可查的' + TYPE_LABEL[type] + "）</option>";
+    };
+    fillObjects();
+    typeSel.onchange = fillObjects;
+
     document.getElementById("gv").onsubmit = async (e) => {
       e.preventDefault();
       const f = new FormData(e.target);
       const out = document.getElementById("gvout");
+      const objectId = String(f.get("object_id") || "").trim();
+      if (!objectId) {
+        hint.textContent = "该类型下没有对象可选——先在对应页面创建一个，再回来查它的版本历史。";
+        out.innerHTML = emptyHTML("没有可查询的对象", "创建后这里会列出它的版本历史");
+        return;
+      }
+      hint.textContent = "route/silence 需要 policies:read，channel 需要 channels:read；结果按版本倒序。";
+      out.innerHTML = '<p class="muted">查询中…</p>';
       try {
         const d = await api("GET", "/policies/v1/revisions?object_type=" + encodeURIComponent(f.get("object_type")) +
-          "&object_id=" + encodeURIComponent(f.get("object_id")) + "&limit=" + encodeURIComponent(f.get("limit")));
+          "&object_id=" + encodeURIComponent(objectId) + "&limit=" + encodeURIComponent(f.get("limit")));
         const rows = d.revisions || [];
-        out.innerHTML = `<table><tr><th>版本</th><th>动作</th><th>操作人</th><th>时间</th><th>diff</th></tr>
-          ${rows.map((r) => `<tr>
-            <td>v${r.version}</td><td><code>${esc(r.action)}</code></td>
-            <td>${esc(r.actor)}</td><td>${esc(ts(r.created_at))}</td>
-            <td><code>${esc(JSON.stringify(r.diff || {}))}</code></td></tr>`).join("")
-          || '<tr><td colspan="5" class="muted">无版本记录。</td></tr>'}</table>`;
+        out.innerHTML = '<div class="table-wrap"><table><tr><th>版本</th><th>动作</th><th>操作人</th><th>时间</th><th>diff</th></tr>' +
+          rows.map((r) => "<tr>" +
+            "<td>v" + esc(r.version) + "</td><td><code>" + esc(r.action) + "</code></td>" +
+            "<td>" + esc(r.actor) + "</td><td>" + esc(ts(r.created_at)) + "</td>" +
+            '<td><code class="cell-json">' + esc(JSON.stringify(r.diff || {})) + "</code></td></tr>").join("") +
+          (rows.length ? "" : '<tr><td colspan="5">' + emptyHTML("无版本记录", "该对象自创建以来没有被修改过") + "</td></tr>") +
+          "</table></div>";
       } catch (err) { out.innerHTML = '<p class="error">查询失败：' + esc(err.message) + "</p>"; }
     };
   },
