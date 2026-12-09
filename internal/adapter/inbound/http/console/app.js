@@ -178,8 +178,8 @@ function enhance(root) {
     if (el.children.length) return;
     const t = (el.textContent || "").trim();
     if (t === "加载中…" || t === "查询中…" || t === "回放中…") {
-      el.innerHTML = '<span class="skeleton sk-row w80" style="display:block"></span>' +
-        '<span class="skeleton sk-row w60" style="display:block"></span>';
+      el.innerHTML = '<span class="skeleton sk-row w80 sk-block"></span>' +
+        '<span class="skeleton sk-row w60 sk-block"></span>';
     }
   });
 
@@ -514,7 +514,7 @@ function sparkSvg(res) {
   const last = pts[pts.length - 1].value;
   // Colours come from CSS custom properties so the sparkline follows the theme
   // instead of staying hardcoded blue on a dark background.
-  return '<div class="kpi-value" style="font-size:20px">' + esc(last.toFixed(3)) + "</div>" +
+  return '<div class="kpi-value kpi-inline">' + esc(last.toFixed(3)) + "</div>" +
     '<div class="chart"><svg viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="' +
     esc((res.metric || "趋势") + " 最新 " + last.toFixed(3)) + '">' +
     '<line class="axis" x1="' + P + '" y1="' + (H - P) + '" x2="' + (W - P) + '" y2="' + (H - P) + '"/>' +
@@ -702,10 +702,10 @@ views.alerts = {
       '<option>SEVERITY_CRITICAL</option><option>SEVERITY_ERROR</option>' +
       '<option>SEVERITY_WARNING</option><option>SEVERITY_INFO</option></select></label>' +
       '<label>来源<select name="source_id"><option value="">全部</option>' + srcOpts + "</select></label>" +
-      '<label>名称<input name="name" placeholder="包含匹配" style="width:140px"></label>' +
+      '<label>名称<input name="name" placeholder="包含匹配" class="fld-140"></label>' +
       '<label>每页<select name="page_size"><option>25</option><option>50</option><option>100</option></select></label>' +
       '<button class="primary">查询</button>' +
-      '<label style="flex-direction:row;align-items:center;gap:4px">' +
+      '<label class="check-inline">' +
       '<input type="checkbox" id="autoref"> 自动刷新 10s</label>' +
       '</form></div><div id="alist"><p class="muted">加载中…</p></div>';
 
@@ -1126,8 +1126,8 @@ views.audit = {
     main.innerHTML =
       '<div class="card"><form class="inline" id="af">' +
       '<label>条数<select id="alimit"><option>100</option><option>200</option><option>500</option></select></label>' +
-      '<label>操作者<input id="aactor" placeholder="actor 包含匹配" style="width:140px"></label>' +
-      '<label>关键字<input id="akw" placeholder="操作/对象/详情" style="width:160px"></label>' +
+      '<label>操作者<input id="aactor" placeholder="actor 包含匹配" class="fld-140"></label>' +
+      '<label>关键字<input id="akw" placeholder="操作/对象/详情" class="fld-160"></label>' +
       '<button class="primary" type="submit">加载</button></form></div>' +
       '<div id="alist"><p class="muted">加载中…</p></div>';
     const load = async () => {
@@ -1166,9 +1166,9 @@ views.metrics = {
             <option value="21600">6 小时</option>
             <option value="86400">24 小时</option>
           </select></label>
-          <label>步长(秒)<input id="mstep" type="number" value="60" min="15" max="3600" style="width:80px"></label>
+          <label>步长(秒)<input id="mstep" type="number" value="60" min="15" max="3600" class="fld-80"></label>
           <button class="primary">查询</button>
-          <label style="flex-direction:row;align-items:center;gap:4px"><input type="checkbox" id="autoref"> 自动刷新 15s</label>
+          <label class="check-inline"><input type="checkbox" id="autoref"> 自动刷新 15s</label>
         </form>
         <p class="muted">白名单指标由服务端选定 PromQL；客户端无法注入任意查询。</p>
       </div>
@@ -1184,6 +1184,10 @@ views.metrics = {
       try {
         const res = await api("GET", `/metrics/v1/query?metric=${encodeURIComponent(metric)}&start=${start}&end=${end}&step=${step}`);
         drawMetricChart(box, res);
+        // Legend colours come from CSS variables resolved at runtime, so they
+        // cannot be a class; the CSP drops inline style attributes, but a CSSOM
+        // write is allowed — the colour travels in data-color.
+        box.querySelectorAll(".swatch").forEach((el) => { el.style.background = el.dataset.color; });
       } catch (e) {
         box.innerHTML = '<p class="error">查询失败：' + esc(e.message) + '</p>';
       }
@@ -1227,7 +1231,7 @@ function drawMetricChart(box, res) {
       ? Object.entries(s.labels).map(([k, v]) => k + "=" + v).join(", ")
       : "(all)";
     const last = (s.points || []).slice(-1)[0];
-    return `<div><span style="display:inline-block;width:10px;height:10px;background:${colors[i % colors.length]};margin-right:6px"></span>` +
+    return `<div><span class="swatch" data-color="${colors[i % colors.length]}"></span>` +
       esc(labels) + ' · 最新 <b>' + (last ? esc(String(last.value.toFixed(3))) : "—") + "</b></div>";
   }).join("");
   const yTop = esc(String(maxY.toFixed(3)));
@@ -1306,8 +1310,8 @@ views.governance = {
           <label>对象类型<select name="object_type" id="gv-type">
             <option value="route">路由</option><option value="silence">静默</option><option value="channel">渠道</option>
           </select></label>
-          <label>对象<select name="object_id" id="gv-object" style="min-width:240px"></select></label>
-          <label>条数<input name="limit" type="number" value="20" style="width:80px"></label>
+          <label>对象<select name="object_id" id="gv-object" class="fld-min-240"></select></label>
+          <label>条数<input name="limit" type="number" value="20" class="fld-80"></label>
           <button class="primary">查询</button>
         </form>
         <p class="muted" id="gv-hint">route/silence 需要 policies:read，channel 需要 channels:read；结果按版本倒序。</p></div>
@@ -1360,7 +1364,7 @@ views.simulate = {
         <form class="inline" id="sim">
           <label>起始<input name="from" type="datetime-local" value="${nowLocal(-3600 * 1000)}"></label>
           <label>结束<input name="to" type="datetime-local" value="${nowLocal(0)}"></label>
-          <label>条数<input name="limit" type="number" value="200" style="width:90px"></label>
+          <label>条数<input name="limit" type="number" value="200" class="fld-90"></label>
           <button class="primary">回放</button>
         </form>
         <p class="muted">用当前路由/静默回放历史事件窗口；结果与真实入队同源（同输入同决策）。</p></div>
@@ -1404,7 +1408,7 @@ views.rollouts = {
           <label>阶段<select name="stage"><option>shadow</option><option>partial</option><option>full</option></select></label>
           <label>集群(逗号)<input name="clusters" placeholder="c1,prod" size="18"></label>
           <label>来源(逗号)<input name="sources" placeholder="uuid1,uuid2" size="18"></label>
-          <label>比例%<input name="percent" type="number" value="100" min="0" max="100" style="width:80px"></label>
+          <label>比例%<input name="percent" type="number" value="100" min="0" max="100" class="fld-80"></label>
           <button class="primary">保存灰度门</button>
         </form>
         <p class="muted">shadow 不投递但记录 would-be 审计；partial 按告警指纹稳定分桶；DELETE=转正（移除门）。</p></div>
@@ -1480,7 +1484,7 @@ views.quality = {
       card("通知", noise.notifications_total || 0, "其中静默 " + (noise.notifications_suppressed || 0) + " · 降噪 " + fmtPct(noise.notification_reduction_rate)) +
       '</div></div>' +
       '<div class="card mt"><b>质量指标日滚存（P12-008，最近 7 天）</b>' +
-      '<button onclick="qualityRollup()" style="float:right">重算昨日</button>' +
+      '<button onclick="qualityRollup()" class="btn-right">重算昨日</button>' +
       '<table class="mt"><tr><th>日期</th><th>触发</th><th>去重指纹</th><th>重复率</th><th>Incident</th><th>无人确认</th><th>MTTA</th><th>关闭</th><th>MTTR</th><th>通知</th><th>抑制率</th><th>误报代理</th></tr>' +
       (days.map((r) => `<tr>
         <td>${esc(r.day)}</td><td>${r.firing_transitions ?? 0}</td><td>${r.distinct_fingerprints ?? 0}</td>
@@ -1676,16 +1680,16 @@ views.rules = {
       '<p class="muted">规则 = 白名单指标 + 比较条件 + 持续时间。命中后由 worker 评估并回灌统一告警链路，' +
       '与供应商推送使用同一套去重 / 关联 / 通知语义；PromQL 不接受前端输入。</p>' +
       '<form class="inline" id="rule-form">' +
-      '<label>名称<input id="rf-name" required placeholder="如 摄入速率归零" style="width:160px"></label>' +
-      '<label>指标<select id="rf-metric" style="max-width:320px">' + (opts || '<option value="">（指标中心不可用）</option>') + "</select></label>" +
+      '<label>名称<input id="rf-name" required placeholder="如 摄入速率归零" class="fld-160"></label>' +
+      '<label>指标<select id="rf-metric" class="fld-max-320">' + (opts || '<option value="">（指标中心不可用）</option>') + "</select></label>" +
       '<label>条件<select id="rf-cmp"><option value="gt">&gt;</option><option value="ge">≥</option>' +
       '<option value="lt">&lt;</option><option value="le">≤</option></select></label>' +
-      '<label>阈值<input id="rf-thr" type="number" step="any" value="1" style="width:90px"></label>' +
-      '<label>持续(秒)<input id="rf-for" type="number" value="60" min="0" max="3600" style="width:90px"></label>' +
+      '<label>阈值<input id="rf-thr" type="number" step="any" value="1" class="fld-90"></label>' +
+      '<label>持续(秒)<input id="rf-for" type="number" value="60" min="0" max="3600" class="fld-90"></label>' +
       '<label>级别<select id="rf-sev"><option>WARNING</option><option>ERROR</option>' +
       '<option>CRITICAL</option><option>INFO</option></select></label>' +
-      '<label>命名空间<input id="rf-ns" placeholder="可选" style="width:120px"></label>' +
-      '<label>集群<input id="rf-cluster" placeholder="k3s43" style="width:110px"></label>' +
+      '<label>命名空间<input id="rf-ns" placeholder="可选" class="fld-120"></label>' +
+      '<label>集群<input id="rf-cluster" placeholder="k3s43" class="fld-110"></label>' +
       '<button class="primary">创建</button></form>' +
       '<div id="rule-error" class="error"></div></div>' +
       '<div id="rule-list"><p class="muted">加载中…</p></div>';

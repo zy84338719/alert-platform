@@ -184,6 +184,25 @@ td .sub { color: var(--text-muted); font-size: 11.5px; }
 .dist-row { display: flex; align-items: center; gap: 10px; margin: 3px 0; }
 .dist-label { width: 170px; text-align: right; }
 .dist-bar { display: inline-block; height: 12px; border-radius: 3px; background: #2563eb; }
+
+/* Form-control widths and other one-off layout that used to be inline style
+   attributes — the CSP (style-src 'self') drops those silently, which made every
+   one of these fall back to the browser default. */
+.fld-80 { width: 80px; }
+.fld-90 { width: 90px; }
+.fld-110 { width: 110px; }
+.fld-120 { width: 120px; }
+.fld-140 { width: 140px; }
+.fld-160 { width: 160px; }
+.fld-min-240 { min-width: 240px; }
+.fld-max-320 { max-width: 320px; }
+/* form.inline label (0-1-2) sets a column layout; this has to out-specify it. */
+form.inline label.check-inline { flex-direction: row; align-items: center; gap: 4px; }
+.sk-block { display: block; }
+.kpi-inline { font-size: 20px; }
+.btn-right { float: right; }
+.swatch { display: inline-block; width: 10px; height: 10px; margin-right: 6px; }
+.noscript-note { padding: 20px; }
 .row-actions a { align-self: center; }
 
 .badge { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; border: 1px solid transparent; white-space: nowrap; }

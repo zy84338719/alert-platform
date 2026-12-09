@@ -922,7 +922,25 @@ CSSOM 写入不受限（`el.style.height = ...`），所以占位行改成用 DO
 | 接口返回的第 200 条 | `2026-12-09T01:45:33Z` → **一致** |
 | 滚到中段 | 渲染 25 行，时间戳连续（05:05 → 04:49） |
 
-> 还剩 22 处内联 `style`（多为筛选框宽度、骨架 `display:block`、复选标签方向），
-> 影响都是"退化成默认样式"，不是功能问题；要彻底消掉就把它们逐个移进 class。
+
+#### 收尾：把剩余内联 style 全部清掉
+
+上一轮遗留的 21 处（筛选框宽度、骨架 `display:block`、复选标签方向、图例色块、
+`float:right`、`noscript` 内边距）已全部改为 class，`app.js` + `index.html` 里现在
+**零内联 style 属性**（只剩注释里一处示例）。新增类：`fld-80/90/110/120/140/160`、
+`fld-min-240`、`fld-max-320`、`check-inline`、`sk-block`、`kpi-inline`、
+`btn-right`、`swatch`、`noscript-note`。
+
+两类需要特殊处理：
+
+| 情况 | 做法 |
+|---|---|
+| 图例色块（颜色来自运行时 `cssVar()`） | 颜色走 `data-color` 属性，插入后用 CSSOM 写 `el.style.background`——CSP 允许 CSSOM，只拦内联属性 |
+| 复选标签方向 | `form.inline label`（0-1-2）压过 `.check-inline`（0-1-0），须写成 `form.inline label.check-inline` 才生效 |
+
+验证（本地代理同时覆盖 `app.js` 与 `style.css`，后端仍是真实服务）：`fld-140`→140px、
+`fld-160`→160px、`fld-80`→80px、`check-inline`→`flex-direction: row`、
+图例色块 `data-color #2563eb` → computed `rgb(37, 99, 235)`、`btn-right`→`float: right`、
+`kpi-inline`→20px、`fld-min-240`→`min-width: 240px`。
 
 

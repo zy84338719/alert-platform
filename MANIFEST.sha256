@@ -73,7 +73,7 @@ d48579ab06bb35d596c2c6431e2b045c440d62feb25cbb7c8d1a5cfebd9a6932  ./deploy/helm/
 10f574126d97ff33e681a0e8c2374ed7d725d1447c564b9b417ceb43da5b1426  ./deploy/k3s43/40-worker.yaml
 794e4af4f3b2aad5b3d49c493fea26291eaa29b1a611f4c3c150cf7e72a0901c  ./deploy/k3s43/50-servicemonitor.yaml
 bf66f9515b48f6ded520ddfe7050810a0cb4cfba5c22dcbdac2b360b5201931e  ./deploy/k3s43/55-prometheus-rbac.yaml
-a4239309403baec103537d7e29def06bd241644498fd8d8a63e97a19c6f25863  ./deploy/k3s43/README.md
+03f9d67d6bda689e92326f00d0c76ec024917327df45da237b879e19dfc6c595  ./deploy/k3s43/README.md
 053c1009a7bf204277d226cd68bdf5e0aa199616e3883bbeb437e54c240cc935  ./deploy/k3s43/import-image.sh
 56e6577c5e384b24382ffbf34496a7e6bec813db46d3459f4e9bedb0f314b85a  ./deploy/shadow/README.md
 a657bb7f722e17c76ec51b851f9079cc86f4ef5c0ff2c6d62527b075d86e8022  ./deploy/test/kafka-test.yaml
@@ -138,11 +138,11 @@ b70b0e207dc7a20f3d98eb8cc4d6d157342178a308976cfbae64e5fb1a850a50  ./gen/go/alert
 3a09a9f7c751ae98117551e8bf90ea9c4985e8ff744cab2b3a31596758b9404e  ./go.mod
 eb567549f9b0818dc888eaecfd8664add1709b89795e5bb0f33f4bd91360ac8c  ./go.sum
 636d28eb18ca9c4451f44a09f9b5e3a03bf8f8209845a19d985796a40acbac3c  ./internal/adapter/doc.go
-8d0a03327e6b2cd41a49c0eb08957824d57b37120ae60919f8fa0a8ad08124e5  ./internal/adapter/inbound/http/console/app.js
+197f81cf06dfbc3476418f586ae82bf303c32a00cb6ec00a8a10bf38dcba5bd1  ./internal/adapter/inbound/http/console/app.js
 fdd289b82b6295a80aadae70d59f9bc2c537f6afc7f88f418c473a60893c5751  ./internal/adapter/inbound/http/console/console.go
 40b4d86eeb7b80d4c3a1956f288e62c3c161b9d08f62688edae31486425127f2  ./internal/adapter/inbound/http/console/console_test.go
-458a62379fb3c73abd9ea983691baedb1c9b8bbdc0f897b455a3a200e42fdb06  ./internal/adapter/inbound/http/console/index.html
-b13327decf60a820999e86c8fdcbf6ffd05a37f1a2b07daa9d53f064c7a85bcc  ./internal/adapter/inbound/http/console/style.css
+b4e937d0ab264a2682b8e3a5275b2a92332a3260d840707b2b1453dde37f7131  ./internal/adapter/inbound/http/console/index.html
+a5da5e02d04ca875b83123b605efa53d9cf18174baa39143b6999eb275094ffb  ./internal/adapter/inbound/http/console/style.css
 fcf9e68dc521542e35d68118879b6bddbbbc3120b9c49c4860c083d500aa94de  ./internal/adapter/inbound/http/console/theme.js
 f18484752605babd2644ee05c2bb319d8d3a51c773a32996f88cfe848c41e6d1  ./internal/adapter/inbound/http/edgegw/gateway.go
 54cd773e34b0bafaffd6e0ad9a90a36e7eec0dfb650834e2d8d8a41213768dec  ./internal/adapter/inbound/http/edgegw/gateway_test.go
