@@ -1310,16 +1310,30 @@ let toastTimer = null;
 // a background page keeps polling the API forever.
 // Auto-refresh state is visible in the topbar: operators need to know whether
 // what they see is live or a frozen snapshot, and when it was last refreshed.
-function refreshText(txt, on) {
+//
+// A failed poll keeps the last success time instead of replacing it: on-call
+// needs to know how stale the numbers are, and a bare "刷新失败" answers nothing.
+// The live pulse goes dark on failure too — a broken feed must never look
+// healthy, and the reason is available on hover.
+let lastRefreshOK = null;
+
+function clockOf(d) {
+  const pad = (n) => (n < 10 ? "0" + n : String(n));
+  return pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds());
+}
+function refreshText(txt, on, hint) {
   const el = document.getElementById("refresh-text");
   const pulse = document.getElementById("pulse");
-  if (el) el.textContent = txt;
+  if (el) { el.textContent = txt; el.title = hint || ""; }
   if (pulse) pulse.classList.toggle("on", !!on);
 }
 function stampRefresh() {
-  const d = new Date();
-  const pad = (n) => (n < 10 ? "0" + n : String(n));
-  refreshText("更新于 " + pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds()), !!refreshTimer);
+  lastRefreshOK = new Date();
+  refreshText("更新于 " + clockOf(lastRefreshOK), !!refreshTimer);
+}
+function stampRefreshFailed(err) {
+  const since = lastRefreshOK ? " · 上次成功 " + clockOf(lastRefreshOK) : " · 尚未成功过";
+  refreshText("刷新失败" + since, false, err && err.message ? String(err.message) : "刷新失败");
 }
 function stopRefresh() {
   if (refreshTimer) { clearInterval(refreshTimer); refreshTimer = null; }
@@ -1331,7 +1345,7 @@ function startRefresh(fn, seconds) {
   stopRefresh();
   refreshTimer = setInterval(() => {
     if (document.hidden) return;
-    Promise.resolve(fn()).then(stampRefresh, () => refreshText("刷新失败", true));
+    Promise.resolve(fn()).then(stampRefresh, stampRefreshFailed);
   }, seconds * 1000);
   const cb = document.getElementById("autoref");
   if (cb) cb.checked = true;
