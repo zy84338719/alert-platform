@@ -741,3 +741,39 @@ kubectl -n argus exec <pg-pod> -- psql -U alert -d alert_platform -qtAc \
 > `outbox_orphan / link_orphan / trans_orphan` 均为 0。
 
 
+### 17) 控制台主题脚本被自身 CSP 拦掉（2026-12-09 修复）
+
+做控制台登录回归时发现：切到深色后刷新，页面回到浅色，而 `localStorage.ap_theme` 里明明还是 `dark`。
+
+**根因**：平台给所有响应加了严格 CSP（`internal/infrastructure/platform/security.go`）：
+
+```
+script-src 'self'
+```
+
+没有 `'unsafe-inline'`、也没有 hash/nonce，所以 `index.html` 里那段**内联**主题引导脚本
+（原本在 `<head>` 里同步执行、负责在首绘前把 `data-theme` 定下来）**从来没执行过**。
+浏览器不会报错到 `console.*`（CSP 违规走 Log 域），所以这个失效一直静默。
+
+受控实验（同一段种子代码，只改承载方式）：
+
+| 形式 | 是否执行 |
+|---|---|
+| 内联 `<script>…` | **否**（标记属性根本没被写入） |
+| 同源外部 `<script src="/__seed.js">` | **是** |
+
+**影响**（三条都是代码注释里自我承诺的能力）：主题记忆刷新即丢；深色用户每次加载白闪
+（这段脚本存在的唯一目的就是消除白闪）；「默认跟随系统 `prefers-color-scheme`」不生效。
+
+**修法**：不改 CSP（`security_test.go` 断言了 `script-src 'self'`，收紧是有意的），
+把脚本外置成 `console/theme.js`，与 `app.js` 同样用 `go:embed` 打进二进制，在 `<head>` 里
+**同步**加载（不能加 `defer/async`，否则又赶不上首绘）。
+
+**防回归**：`console_test.go` 新增两条断言——shell 里任何 `<script>` 必须带 `src`；
+`/console/theme.js` 必须 200 且仍含 `ap_theme` / `prefers-color-scheme` / `data-theme`。
+用「把内联脚本放回去，测试必须失败」验证过这两条确实能抓到。
+
+> 教训：严格 CSP + 内联脚本 = 静默空操作。凡是「必须在首绘前跑」的逻辑，就别指望内联；
+> 尤其别指望控制台会报错——CSP 违规不进 `console.*`，只能靠行为验证（改设置 → 刷新 → 看结果）。
+
+

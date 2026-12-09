@@ -14,7 +14,7 @@ import (
 	"github.com/cloudwego/hertz/pkg/app/server"
 )
 
-//go:embed index.html app.js style.css
+//go:embed index.html app.js theme.js style.css
 var files embed.FS
 
 // Register mounts the console at /console (unauthenticated: static shell
