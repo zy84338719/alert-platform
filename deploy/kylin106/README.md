@@ -125,6 +125,32 @@ WHERE id = 8;
 调参前的 46 条历史行（23 触发 + 23 恢复，16:24~17:27）已按 `time < 17:30` 清理，
 四个分片各做一次 `ALTER TABLE event.alert_event_local DELETE … SETTINGS mutations_sync=1`。
 
+## 逐条按基线调阈值（2026-12-10）
+
+`--baseline 6` 会把每条策略按 1 分钟分桶、拉 6 小时历史，算出 p50/p95/p99/max（每个 host 一个样本）。
+结果很直白：**多条策略的阈值 `>=1` 远低于常态值**，于是每分钟都在「超限/正常」之间跳。
+
+取新阈值的规则：`new = max(2, ceil(p99 × 2))`；当 `p99 = 0`（只有偶发尖峰）时用 `max / 2`，保证尖峰仍能触发。
+
+| id | 策略 | 基线 p95 / p99 / max | 旧阈值 | 新阈值 |
+|---|---|---|---|---|
+| 9 | 采集器 ERR 日志过多 | 0 / 3 / 18 | ≥1 | **≥6** |
+| 11 | 数据丢失 dispatcher.kernel_drops | 1.78M / 2.81M / 6.27M | ≥1 | **≥5,600,000** |
+| 12 | 数据丢失 queue.overwritten | 0 / 0 / 4.65M | ≥1 | **≥2,300,000** |
+| 13 | 数据丢失 l7_session_aggr.throttle-drop | 369K / 572K / 1.67M | ≥1 | **≥1,100,000** |
+| 16 | 数据丢失 ebpf_collector.user_enqueue_lost | 316K / 1.00M / 1.37M | ≥1 | **≥2,000,000** |
+| 17 | 数据丢失 dispatcher.invalid_packets | 9 / 12 / 12 | ≥1 | **≥24** |
+| 19 | 数据丢失 flow_map.drop_by_window | 0 / 0 / 11,544 | ≥1 | **≥5,700** |
+| 22 | 数据丢失 quadruple_generator.drop-before-window | 0 / 0 / 5,727 | ≥1 | **≥2,800** |
+| 25 | 数据丢失 collect_sender.dropped | 0 / 1 / 2 | ≥1 | **≥2** |
+
+`采集器 CPU 超限`（id=3）**没动**：6 小时里 103/104/105 三台的 p95 到 100~104%，而当前实测
+`master01` 62%、其余 2~5%——那是当时真实尖峰，不是噪声。逐条核对后当前 `fired=0`，符合预期。
+
+调整后：20:57 一轮写出 4 条恢复（把旧阈值下还在挂的 key 收尾），20:58 起 `fired=0`。
+
+- 全部 40 条策略的原值备份：`106:/root/ki-alarm-policy-backup-full.txt`（TSV：id / query_params / tc / te / tw）
+- 回滚示例：`UPDATE insights.alarm_policy SET threshold_warning = '{"OP":">=","VALUE":1}' WHERE id = 17;`
 ## 已知限制
 
 - **flow_tag 索引已补，但只覆盖 `tag_string_names`**：int 标签（`tag_int_names/values`）目前为空，未写 `_int` 相关记录。

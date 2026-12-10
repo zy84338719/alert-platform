@@ -361,6 +361,49 @@ def main():
     if dry_run:
         STATE_DB = "/tmp/ki-alarm-eval-dry.db"
     conn = open_state()
+    if "--baseline" in sys.argv:
+        hours = 6
+        for i, a in enumerate(sys.argv):
+            if a == "--baseline" and i + 1 < len(sys.argv) and sys.argv[i + 1].isdigit():
+                hours = int(sys.argv[i + 1])
+        print("policy\tid\tname\tn\tp50\tp95\tp99\tmax\tthr")
+        for pol in load_policies():
+            try:
+                qp = json.loads(pol["qp"]) if pol["qp"] else {}
+            except Exception:
+                continue
+            if not isinstance(qp, dict) or not qp.get("QUERIES"):
+                continue
+            try:
+                sql, keys = build_sql(qp)
+                sql = re.sub(r"time >= now\(\) - \d+", "time >= now() - %d" % (hours * 3600), sql, count=1)
+                if " GROUP BY " in sql:
+                    sql = sql.replace("SELECT ", "SELECT toStartOfInterval(time, toIntervalMinute(1)) AS b, ", 1)
+                    sql = sql.replace(" GROUP BY ", " GROUP BY b, ", 1)
+                else:
+                    sql = sql.replace("SELECT ", "SELECT toStartOfInterval(time, toIntervalMinute(1)) AS b, ", 1)
+                    sql += " GROUP BY b"
+                out = ch_run(sql)
+            except Exception as ex:
+                print("%s\t%s\t%s\tERR\t%s" % (pol["id"], pol["id"], pol["name"], str(ex)[:60]))
+                continue
+            vals = []
+            for line in out.split("\n"):
+                if not line.strip():
+                    continue
+                try:
+                    vals.append(float(line.split("\t")[-1]))
+                except Exception:
+                    pass
+            if not vals:
+                continue
+            vals.sort()
+            def q(f):
+                return vals[min(len(vals) - 1, int(len(vals) * f))]
+            thr = pol["tc"] or pol["te"] or pol["tw"]
+            print("%d\t%d\t%s\t%d\t%s\t%s\t%s\t%s\t%s" % (
+                pol["id"], pol["id"], pol["name"], len(vals), q(0.5), q(0.95), q(0.99), vals[-1], thr))
+        return
     if "--backfill-tags" in sys.argv:
         out = ch_run("select arrayJoin(arrayZip(tag_string_names, tag_string_values)) as p from event.alert_event")
         pairs = []
