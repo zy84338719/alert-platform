@@ -920,6 +920,34 @@ startRefresh(() => { loadHomeTrends(); loadHomeDist(); }, 30);
 > 一处坏却装作一切正常。
 
 
+### 22) 三个外部监控源的接入现状（2026-12-10）
+
+| 源 | 位置 | 状态 | 说明 |
+|---|---|---|---|
+| Prometheus | 43 `monitoring` | **已接入（在跑）** | Alertmanager 的 `alert-platform` receiver `continue: true`，平台库里现有 6 个命名空间的活跃告警：cluster 50、fuxi 9、monitoring 5、rainbow-bridge 2、**kylin-insights 2**、default 1 |
+| DeepFlow | 43 `deepflow` | **平台侧就绪，DeepFlow 侧未产生事件** | 已建来源 `k3s43-deepflow`（v7.1，cluster k3s43），用 `deepflow.bridge.v1` 真实载荷打通：202 + 入库 `firing` + 通知 outbox `sent` |
+| Kylin Insights | 106 环境 | **平台侧就绪，106 不可达** | 已建来源 `kylin-insights-106`（cluster kylin106），用 Alertmanager 格式真实载荷打通：202 + 入库。但 106 从本机与 43 集群**双向不可达** |
+
+#### 两个卡点（需要环境侧配合，不是平台问题）
+
+**DeepFlow 侧**：CE v7.1 有 45 条告警策略，但 `alarm_event` / `alarm_event_state` 都是 **0 行**——从未产生过事件；
+且 `alarm_policy` 表里没有任何 webhook/通知目标列，CE 的元数据库不保存投递配置。所以「DeepFlow → 平台」
+缺的不是平台端点，而是 DeepFlow 自己的**告警产生 + 投递**。可行路径二选一：
+1. 迁出桥接：在 43 起一个 CronJob 轮询 DeepFlow 的告警 API（或 `alarm_event`），按 `deepflow.bridge.v1`
+   POST 到 `/ingest/external/deepflow/v7_2/events`；
+2. 若你们有 DeepFlow EE 或新版 CE 支持 webhook 投递，直接在 DeepFlow 界面配置到同一端点。
+
+**Kylin 106 侧**：本机与 43 集群对 10.60.226.106 的 22/80/443/3000/6443/9090/9093 等端口全部 filtered
+（同网段 43/.44 的 22 是通的，排除了路径问题）。要么放开 106 → 43 的网络，要么由 106 侧自己配置
+推送：`POST http://10.60.226.43:30707/ingest/external/alertmanager/v1/events`，头 `Authorization: Bearer <kylin.insights-106 凭据>`。
+
+> 两份来源凭据（`aps_` 开头）落在 `.dev/integration/{deepflow,kylin}.cred`，权限 0600、目录已被 `.gitignore`
+> 覆盖，不进仓库。来源 ID：`k3s43-deepflow` / `kylin-insights-106`（以库中 `alert_sources` 为准）。
+>
+> 探针数据（`DeepFlowIntegrationProbe` / `KylinInsightsIntegrationProbe`）验证后已按外键顺序清理，
+> `outbox_orphan / trans_orphan` 均为 0。
+
+
 ### 20) 审计 / 通知记录大列表虚拟滚动（2026-12-09）
 
 审计最多拉 500 条、通知记录最多 200 条，原来每条都进 DOM。按当前上限未必卡，
