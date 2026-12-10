@@ -75,6 +75,7 @@ d48579ab06bb35d596c2c6431e2b045c440d62feb25cbb7c8d1a5cfebd9a6932  ./deploy/helm/
 bf66f9515b48f6ded520ddfe7050810a0cb4cfba5c22dcbdac2b360b5201931e  ./deploy/k3s43/55-prometheus-rbac.yaml
 dae6945c6f695d2c25c2561904ccdd0b177f95f278c7117263abb7cdeaa07504  ./deploy/k3s43/README.md
 053c1009a7bf204277d226cd68bdf5e0aa199616e3883bbeb437e54c240cc935  ./deploy/k3s43/import-image.sh
+2e8e573f8b65c24579917c31a7ca1a742fc8267e2d72f35ed180cfdeebb4805a  ./deploy/rpi-k3s/image-import.yaml
 56e6577c5e384b24382ffbf34496a7e6bec813db46d3459f4e9bedb0f314b85a  ./deploy/shadow/README.md
 a657bb7f722e17c76ec51b851f9079cc86f4ef5c0ff2c6d62527b075d86e8022  ./deploy/test/kafka-test.yaml
 c17d26ea088460d23bc316fb5e6653b0469f18fa57a46162ea1f7fefe1e7905d  ./deploy/test/pg-test.yaml
@@ -99,6 +100,7 @@ a08dd6a78703743a330036a599d0bf1d56864808b3e64de30fbf4e79e9482dc0  ./docs/adr/ADR
 a017b254743e301b455e92658fc9dcef3c7b7e2457d4c79d711703f296b1ea1e  ./docs/evidence/P10-cluster-verification-rpi-k3s-2026-11-19.md
 798dc4f6c12ccc9dd32d770c82ac9e915888da5f5d920e8d18701180848591fa  ./docs/evidence/P11-cluster-verification-rpi-k3s-2026-11-29.md
 4694683cbe8bfc6da947c7210b49a0866a2708e9c9d3b8bc69aa18c800971d38  ./docs/evidence/P11-rebalance-and-correlation-index-2026-12-08.md
+54ddfad64f6815dcd3dc3acf86060aeb87f7ac2315b7fb11c16532d2115ad0ad  ./docs/evidence/P12-cluster-upgrade-2026-12-08.md
 f6b4c5d2c345f1e8f50e01dd08a41a7f5c6f47ec078a5a9004816db31606b321  ./docs/evidence/P12-console-verification-2026-12-06.md
 335f5dedb806344d7b3247e88dd169b5451b65f354536f5797f76f4ff1f95941  ./docs/evidence/P8-cluster-verification-rpi-k3s-2026-11-15.md
 eca270a28bd8b858466080993c7939f3e7bee4370dfc4b88b4da1e672357763d  ./docs/evidence/P9-ch-archive-drill-2026-11-17.md
@@ -138,9 +140,9 @@ b70b0e207dc7a20f3d98eb8cc4d6d157342178a308976cfbae64e5fb1a850a50  ./gen/go/alert
 3a09a9f7c751ae98117551e8bf90ea9c4985e8ff744cab2b3a31596758b9404e  ./go.mod
 eb567549f9b0818dc888eaecfd8664add1709b89795e5bb0f33f4bd91360ac8c  ./go.sum
 636d28eb18ca9c4451f44a09f9b5e3a03bf8f8209845a19d985796a40acbac3c  ./internal/adapter/doc.go
-4a6c30ed443ceb709bba15a1f926982aac804adb8543e4cba11b6d5c82ba6705  ./internal/adapter/inbound/http/console/app.js
+5fef3a2c6d5120969768f7d988725fef2192e20fad2b2ed3b76a86f5dd99b252  ./internal/adapter/inbound/http/console/app.js
 fdd289b82b6295a80aadae70d59f9bc2c537f6afc7f88f418c473a60893c5751  ./internal/adapter/inbound/http/console/console.go
-40b4d86eeb7b80d4c3a1956f288e62c3c161b9d08f62688edae31486425127f2  ./internal/adapter/inbound/http/console/console_test.go
+5ce2ae7ab0e15642b525c1e707c82bd4015d459cec378128fe327dbebe928b5f  ./internal/adapter/inbound/http/console/console_test.go
 b4e937d0ab264a2682b8e3a5275b2a92332a3260d840707b2b1453dde37f7131  ./internal/adapter/inbound/http/console/index.html
 a5da5e02d04ca875b83123b605efa53d9cf18174baa39143b6999eb275094ffb  ./internal/adapter/inbound/http/console/style.css
 fcf9e68dc521542e35d68118879b6bddbbbc3120b9c49c4860c083d500aa94de  ./internal/adapter/inbound/http/console/theme.js
@@ -456,11 +458,13 @@ ed75bc66405bffe580af949bb35968098054982f33692ef264516305957bac3f  ./scripts/test
 c1d4881dbd1a3037c52b29f6c43aa51a44e8d2a10b06eef4fd1ba62f5b0f00ca  ./scripts/test_chart_rules.py
 b3e05cc55f87cc6c240fd3f112d2ceec92d0bb1ffc39b2de24ed5c70c5721bbf  ./scripts/test_chart_worker_profile.py
 82b62307296559ca6253afe486e5a33c0544ce0d7cfa8503c082d72de3a0c2c7  ./scripts/validate_package.py
-127e835028226e0e2d5a9f93d4a7c7cff836a1a8762535e1d9d7b3f33849f34d  ./test/console-ui/README.md
+12fbf1f52d28b1121354851debcc49ed5ce43289ddb0ec7eab02360cb3861f6a  ./test/console-ui/README.md
 29499e1199c55def0fea6d50e60384528913acb186e513a575517727e72a5e9e  ./test/console-ui/degrade.test.mjs
-7f5c2cbfecd5a1036143ddd238cffb59b3ed5d9b3bf0337f308edfde318684c5  ./test/console-ui/fixtures.mjs
-c264fba1e5e4d5769a10dfad1938801a5fe9f6e0aecdfb7829c3a919788ad8de  ./test/console-ui/harness.mjs
+db084bb07435bebfd8fc9447f7d75b42c243a5e9fa6c2f1ad0941234e6a97b55  ./test/console-ui/fixtures.mjs
+3af89a68fad2606069116359ee3902a69daad4dd1db5096237965773f9ea42a5  ./test/console-ui/harness.mjs
+57a656b987b01fd705654fc44650714aa23ac6f5b3378b54bec3661ceaa21eeb  ./test/console-ui/interactions.test.mjs
 793193bc731b2247f01be041b69cf0fbf535243090a83f0453051301032f7fec  ./test/console-ui/lifecycle.test.mjs
 88abd0759603ec955798f0d38eb48d8ca78a31e2318b45be344874e96e5c4a3b  ./test/console-ui/login.test.mjs
 88d88e53f061b2f410b22e0d6f663a4ddcde2adbdbe75f163b33fa3d3981bffa  ./test/console-ui/package-lock.json
 fa677f7e9f65141e5bbbf44a24a21a890c39812415ac5fac8c4c79b9b4678ebf  ./test/console-ui/package.json
+1b1c622ae06953d27cf9d6d6b29f03031a15ee91cff501fb6779ed34f6d99db1  ./test/console-ui/writes.test.mjs

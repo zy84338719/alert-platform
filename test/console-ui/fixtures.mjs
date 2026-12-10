@@ -12,6 +12,14 @@ export const fixtures = {
     ],
     total_estimate: 12,
   },
+  "/alerts/v1/page2": {
+    alerts: [
+      { instance_id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", tenant_id: "t", name: "OldAlert", severity: "SEVERITY_INFO",
+        monitor_state: "stale", labels: { namespace: "default" }, starts_at: { seconds: 1, nanos: 0 },
+        last_observed_at: { seconds: 2, nanos: 0 } },
+    ],
+    total_estimate: 30,
+  },
   "/incidents/v1": {
     incidents: [
       { id: "33333333-3333-3333-3333-333333333333", title: "HighCPU", status: "open", version: 3 },
@@ -45,13 +53,35 @@ export const fixtures = {
     ],
   },
   "/channels/v1": {
-    channels: [{ channel_id: "88888888-8888-8888-8888-888888888888", name: "notify-sink", type: "webhook" }],
+    channels: [{
+      channel_id: "88888888-8888-8888-8888-888888888888",
+      name: "notify-sink",
+      type: "webhook",
+      webhook_url: "https://notify-sink.alert-platform.svc.cluster.local/hook",
+      enabled: true,
+      is_default: true,
+    }],
   },
   "/policies/v1/routes": {
     routes: [{ policy_id: "99999999-9999-9999-9999-999999999999", name: "prod", priority: 10, version: 2,
       matchers: [{ name: "ns", operation: "EQ", value: "prod" }] }],
   },
-  "/policies/v1/silences": { silences: [] },
+  "/policies/v1/silences": {
+    silences: [{
+      silence_id: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+      matchers: [{ name: "ns", operation: "EQ", value: "prod" }],
+      starts_at: { seconds: Math.floor(Date.now() / 1000) - 600, nanos: 0 },
+      ends_at: { seconds: Math.floor(Date.now() / 1000) + 3600, nanos: 0 },
+      reason: "maintenance",
+    }],
+  },
+  "/policies/v1/rollouts": {
+    rollouts: [{
+      policy_id: "99999999-9999-9999-9999-999999999999",
+      stage: "shadow", clusters: ["prod"], sources: [], percent: 0, version: 2,
+      actor: "ops", updated_at: { seconds: Math.floor(Date.now() / 1000), nanos: 0 },
+    }],
+  },
   "/policies/v1/quality/noise": {
     alerts_firing: 40, incidents: 9, baseline_incidents: 30, incident_reduction_rate: 0.7,
     notifications_total: 120, notifications_suppressed: 30, notification_reduction_rate: 0.25,

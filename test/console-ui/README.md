@@ -67,6 +67,9 @@ npm test               # node --test
 | 主题 · 显式选择 | 点切换后 `localStorage` 落盘，刷新仍是深色（存储优先于 OS） |
 | 轮询 · 健康 | 推进时钟一个周期后「更新于」前进，绿点亮 |
 | 轮询 · 故障→恢复 | 全失败时「刷新失败 · 上次成功 hh:mm:ss」且绿点熄灭；恢复后自动回到「更新于」 |
+| 动作 · 7 个 data-act 按钮 | 撤销静默／停用路由／渠道启停／灰度预览·回滚·转正／重算昨日，逐个点击并要求请求真的到达 API |
+| 写操作失败 · 路由创建 | 必须弹「创建失败」且不跳走（原先是未捕获拒绝，点了没反应） |
+| 写操作失败 · 渠道启停 | 必须弹「更新失败」 |
 
 > 轮询相关的用例用 `page.clock` 冻结时间后 `fastForward` 推进一个周期，避免真的等 30 秒。
 > 冻结时钟后 Playwright 的 `waitFor*` 会在页面内轮询而卡住，所以这些用例改为在 Node 侧
@@ -85,8 +88,10 @@ npm test               # node --test
 | `setWho()` 不再写 sessionStorage | `login: the accepted token logs in and survives a reload` 变红 |
 | 主题脚本改回内联（CSP 会丢弃） | **两条**主题用例同时变红 |
 | `stampRefreshFailed` 退回只写"刷新失败" | `auto-refresh: a failing poll keeps the last success time …` 变红 |
+| 某个动作改回内联 `onclick` | Go 的 `TestNoInlineEventHandlers` 变红，浏览器用例也变红 |
+| 去掉 `toggleChannel` 的 `try/catch` | `channels: a failed toggle reports the failure` 变红 |
 
-还原后 21/21 通过，且 `app.js` / `index.html` 与 HEAD 哈希一致。
+还原后 34 条全绿，且发布件与备份字节一致。
 
 ## CI
 

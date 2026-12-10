@@ -987,7 +987,7 @@ severity EQ critical"></textarea></label>
         <td>${s.matchers.map((m) => `<code>${esc(m.name)} ${esc(m.operation)} ${esc(m.value)}</code>`).join("<br>")}</td>
         <td>${ts(s.starts_at)} → ${ts(s.ends_at)}</td>
         <td>${new Date(s.ends_at.seconds * 1000) > new Date() ? '<span class="ok">生效中</span>' : '<span class="muted">已过期</span>'}</td>
-        <td>${new Date(s.ends_at.seconds * 1000) > new Date() ? `<button onclick="revokeSil('${esc(s.silence_id)}')">撤销</button>` : ""}</td>
+        <td>${new Date(s.ends_at.seconds * 1000) > new Date() ? `<button data-act="revokeSil" data-id="${esc(s.silence_id)}">撤销</button>` : ""}</td>
       </tr>`).join("") || '<tr><td colspan="5" class="muted">无静默。</td></tr>'}
       </table>
       <div class="card mt"><b>命中模拟器</b>
@@ -1019,7 +1019,13 @@ severity EQ critical"></textarea></label>
       e.preventDefault();
       const labels = Object.fromEntries(new FormData(e.target).get("labels")
         .split("\n").map((l) => l.trim()).filter(Boolean).map((l) => l.split("=")));
-      const d = await api("POST", "/policies/v1/silences/preview", { labels });
+      let d;
+      try {
+        d = await api("POST", "/policies/v1/silences/preview", { labels });
+      } catch (err) {
+        document.getElementById("pvr").innerHTML = '<p class="error">预览失败：' + esc(err.message) + "</p>";
+        return;
+      }
       document.getElementById("pvr").innerHTML = (d.matches || []).map((m) => `
         <div class="card"><code>${esc(m.silence_id.slice(0, 8))}…</code>
           ${m.silenced ? '<b class="badge firing">会静默</b>' : '<span class="badge resolved">不静默</span>'}
@@ -1068,7 +1074,7 @@ views.routes = {
         <td><code>${esc(p.policy_id.slice(0, 8))}…</code></td><td>${p.priority}</td>
         <td>${p.matchers.map((m) => `<code>${esc(m.name)} ${esc(m.operation)} ${esc(m.value)}</code>`).join("<br>")}</td>
         <td>v${p.version}</td>
-        <td><button onclick="toggleRoute('${esc(p.policy_id)}', ${p.version})">停用</button></td>
+        <td><button data-act="toggleRoute" data-id="${esc(p.policy_id)}" data-version="${p.version}">停用</button></td>
       </tr>`).join("") || '<tr><td colspan="5" class="muted">无路由（将回退默认渠道）。</td></tr>'}
       </table>`;
     document.getElementById("nr").onsubmit = async (e) => {
@@ -1076,13 +1082,18 @@ views.routes = {
       const f = new FormData(e.target);
       const matchers = f.get("matchers").split("\n").map((l) => l.trim()).filter(Boolean)
         .map((l) => { const [name, operation, ...rest] = l.split(/\s+/); return { name, operation, value: rest.join(" ") }; });
-      await api("POST", "/policies/v1/routes", {
-        priority: Number(f.get("priority")),
-        matchers,
-        receiver_ids: [f.get("channel")],
-        send_resolved: f.get("send_resolved") === "on",
-      });
-      route();
+      // An unguarded await here used to reject silently: the operator clicked
+      // 创建, the server said 400, and nothing at all happened on screen.
+      if (!matchers.length) { toast("至少要有一个 matcher", true); return; }
+      try {
+        await api("POST", "/policies/v1/routes", {
+          priority: Number(f.get("priority")),
+          matchers,
+          receiver_ids: [f.get("channel")],
+          send_resolved: f.get("send_resolved") === "on",
+        });
+        route();
+      } catch (err) { toast("创建失败：" + err.message, true); }
     };
   },
 };
@@ -1114,7 +1125,7 @@ views.channels = {
         <td><code>${esc(c.webhook_url.replace(/^([a-z]+:\/\/[^/]+).*/, "$1/…"))}</code></td>
         <td>${c.is_default ? "✓" : ""}</td>
         <td>${c.enabled ? '<span class="ok">启用</span>' : '<span class="muted">停用</span>'}</td>
-        <td><button onclick="toggleChannel('${esc(c.channel_id)}', ${!c.enabled})">${c.enabled ? "停用" : "启用"}</button></td>
+        <td><button data-act="toggleChannel" data-id="${esc(c.channel_id)}" data-enabled="${!c.enabled}">${c.enabled ? "停用" : "启用"}</button></td>
       </tr>`).join("") || '<tr><td colspan="6" class="muted">无渠道。</td></tr>'}
       </table>`;
     document.getElementById("nc").onsubmit = async (e) => {
@@ -1129,8 +1140,10 @@ views.channels = {
 };
 
 window.toggleChannel = async function (id, enabled) {
-  await api("POST", `/channels/v1/${id}/set-enabled`, { channel_id: id, enabled });
-  route();
+  try {
+    await api("POST", `/channels/v1/${id}/set-enabled`, { channel_id: id, enabled });
+    route();
+  } catch (err) { toast("更新失败：" + err.message, true); }
 };
 
 views.audit = {
@@ -1471,9 +1484,9 @@ views.rollouts = {
         <td>${(r.clusters || []).map((c) => "集群:" + esc(c)).join(" ") || ""} ${(r.sources || []).map((s) => "来源:" + esc(String(s).slice(0, 6))).join(" ") || ""} ${(r.clusters || []).length + (r.sources || []).length ? "" : '<span class="muted">全部</span>'}</td>
         <td>${r.percent ?? 0}%</td><td>v${r.version}</td><td>${esc(r.actor)}</td><td>${esc(ts(r.updated_at))}</td>
         <td>
-          <button onclick="rlPreview('${esc(r.policy_id)}')">预览</button>
-          <button onclick="rlSet('${esc(r.policy_id)}','shadow')">回滚</button>
-          <button onclick="rlClear('${esc(r.policy_id)}')">转正</button>
+          <button data-act="rlPreview" data-id="${esc(r.policy_id)}">预览</button>
+          <button data-act="rlSet" data-id="${esc(r.policy_id)}" data-stage="shadow">回滚</button>
+          <button data-act="rlClear" data-id="${esc(r.policy_id)}">转正</button>
         </td></tr>`).join("") || '<tr><td colspan="8" class="muted">暂无灰度门（路由按 enabled 全量生效）。</td></tr>'}
       </table><div id="rlout" class="mt"></div>`;
     document.getElementById("ro").onsubmit = async (e) => {
@@ -1541,7 +1554,7 @@ views.quality = {
         : blockError("降噪对比", nz.err)) +
       "</div>" +
       '<div class="card mt"><b>质量指标日滚存（P12-008，最近 7 天）</b>' +
-      '<button onclick="qualityRollup()" class="btn-right">重算昨日</button>' +
+      '<button data-act="qualityRollup" class="btn-right">重算昨日</button>' +
       (dl.ok ? "" : blockError("日滚存（重算按钮仍可用）", dl.err)) +
       '<table class="mt"><tr><th>日期</th><th>触发</th><th>去重指纹</th><th>重复率</th><th>Incident</th><th>无人确认</th><th>MTTA</th><th>关闭</th><th>MTTR</th><th>通知</th><th>抑制率</th><th>误报代理</th></tr>' +
       (days.map((r) => `<tr>
@@ -1622,6 +1635,32 @@ function isAutoOn() {
 // Stacked + dismissible: a burst of batch actions must not overwrite its own
 // error with the next success message.
 const MAX_TOASTS = 4;
+
+// CSP is script-src 'self', which ALSO drops inline event-handler attributes:
+// an inline handler attribute (onclick=...) written into the HTML stays there
+// compiled, so the click does nothing and reports nothing. Seven operator
+// actions (silence revoke, route/channel toggles, rollout preview/rollback/
+// promote, quality rollup) were dead in production for exactly this reason.
+// Actions are declared as data-act and dispatched from one delegated listener.
+const ACTIONS = {
+  revokeSil: (el) => window.revokeSil(el.dataset.id),
+  toggleRoute: (el) => window.toggleRoute(el.dataset.id, Number(el.dataset.version)),
+  toggleChannel: (el) => window.toggleChannel(el.dataset.id, el.dataset.enabled === "true"),
+  rlPreview: (el) => window.rlPreview(el.dataset.id),
+  rlSet: (el) => window.rlSet(el.dataset.id, el.dataset.stage || "shadow"),
+  rlClear: (el) => window.rlClear(el.dataset.id),
+  qualityRollup: () => window.qualityRollup(),
+};
+
+document.addEventListener("click", (e) => {
+  const target = e.target && e.target.closest ? e.target.closest("[data-act]") : null;
+  if (!target) return;
+  const run = ACTIONS[target.dataset.act];
+  if (!run) return;
+  e.preventDefault();
+  run(target);
+});
+
 function toast(msg, isErr) {
   const box = document.getElementById("toasts");
   if (!box) return;

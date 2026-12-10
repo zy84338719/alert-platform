@@ -53,6 +53,18 @@ function fixtureFor(pathname, params) {
     if (params.get("severity") === "SEVERITY_CRITICAL") {
       return { alerts: [fixtures["/alerts/v1"].alerts[1]], total_estimate: 3 };
     }
+    // The list view asks for 25 per page; give it a second page so paging can be
+    // tested. The dashboard asks for 1 (whoami) and 200 (distribution), which
+    // keep the small fixture.
+    const size = params.get("page_size");
+    if (size === "25" || size === null) {
+      if (params.get("page_token") === "page2") return fixtures["/alerts/v1/page2"];
+      return {
+        alerts: fixtures["/alerts/v1"].alerts,
+        total_estimate: 30,
+        next_page_token: "page2",
+      };
+    }
     return fixtures["/alerts/v1"];
   }
   if (/^\/alerts\/v1\/[^/]+\/transitions$/.test(pathname)) return transitions;
@@ -73,7 +85,7 @@ function fixtureFor(pathname, params) {
 export async function startServer() {
   const modes = new Map(); // pathname -> "fail" | "empty"
   // What the API actually saw, so tests can prove the token reached the wire.
-  const seen = { authorized: 0, rejected: 0, lastAuthLen: 0 };
+  const seen = { authorized: 0, rejected: 0, lastAuthLen: 0, requests: [], writes: [] };
 
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, "http://127.0.0.1");
@@ -97,6 +109,10 @@ export async function startServer() {
       seen.authorized = 0;
       seen.rejected = 0;
       seen.lastAuthLen = 0;
+      // Also drop the recorded calls: they are capped, and a stale full bucket
+      // silently stops recording (which reads as "the action did nothing").
+      seen.requests.length = 0;
+      seen.writes.length = 0;
       return sendJSON(200, { ok: true });
     }
     if (pathname === "/__state") {
@@ -132,6 +148,25 @@ export async function startServer() {
     // login), everything else needs the token the form produced.
     if (pathname === "/version") {
       return sendJSON(200, { code: 0, data: fixtures["/version"], message: "success" });
+    }
+
+    // Record what the console asked for, so tests can assert on filters and
+    // writes instead of only on rendered text.
+    const entry = { method: req.method, path: pathname, query: url.search };
+    if (req.method === "POST") seen.writes.push(entry);
+    else if (seen.requests.length < 40) seen.requests.push(entry);
+
+    if (req.method === "POST") {
+      // Mutations are accepted and recorded; the tests assert on what was sent.
+      const chunks = [];
+      for await (const c of req) chunks.push(c);
+      const raw = Buffer.concat(chunks).toString("utf8");
+      seen.writes[seen.writes.length - 1].body = raw ? JSON.parse(raw) : null;
+      seen.authorized += 1;
+      if (modes.get(pathname) === "fail") {
+        return sendJSON(500, { code: 50000, data: null, message: "forced failure: " + pathname });
+      }
+      return sendJSON(200, { code: 0, data: {}, message: "success" });
     }
 
     const auth = String(req.headers.authorization || "");

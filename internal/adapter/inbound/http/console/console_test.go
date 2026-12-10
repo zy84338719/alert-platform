@@ -156,3 +156,25 @@ func TestShellIsNeverCached(t *testing.T) {
 		t.Fatalf("shell Cache-Control = %q, want no-store", cc)
 	}
 }
+
+// CSP is script-src 'self', which drops inline event-handler ATTRIBUTES too: the
+// attribute stays in the DOM, is never compiled, and the click does nothing —
+// silently. Seven operator actions (silence revoke, route/channel toggles,
+// rollout preview/rollback/promote, quality rollup) were dead in production for
+// exactly this reason. Actions are declared as data-act and dispatched from one
+// delegated listener, so this test can forbid the pattern outright.
+func TestNoInlineEventHandlers(t *testing.T) {
+	for _, name := range []string{"index.html", "app.js"} {
+		data, err := fs.ReadFile(files, name)
+		if err != nil {
+			t.Fatalf("read %s: %v", name, err)
+		}
+		if m := inlineHandlerRe.FindString(string(data)); m != "" {
+			t.Fatalf("%s contains an inline event handler (blocked by CSP script-src 'self'); declare it as data-act instead: %q", name, m)
+		}
+	}
+}
+
+// Attribute form only: el.onclick = fn (a DOM property assignment) is allowed and
+// used throughout.
+var inlineHandlerRe = regexp.MustCompile("(?i)\\s(on(click|change|submit|input|dblclick|load|error))\\s*=\\s*[\"']")
