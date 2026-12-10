@@ -1683,3 +1683,25 @@ SetEnabled/Delete 版本递增、ensureRuleEngineSource 自动建租户 CUSTOM �
   的 golangci-lint 因模块解析失败以 Error 7 退出（且仍打印 0 issues，极具误导性）——
   lint 目标对齐其它目标的 `GOWORK=off` 口径。环境提醒：直接裸跑 `go build/test` 也需
   `GOWORK=off`，或删除父目录工作区文件。
+
+---
+
+## 2026-12-08 · R48：P13 深读收口（升级扫描饿死修复）+ P12-002 生产接入端点
+
+- **深读结论**：①重发=`POST /notifications/v1/:id/replay`（AUD-002）——仅 failed→pending、
+  attempts 归零、清租约，租户隔离 ✓；shadow 期任务无 failed 态，不存在「重放后永不投递」
+  路径。②episodes=query.AlertFilter 增 Fingerprint 精确过滤 + State="all"（无状态过滤），
+  name 用 `position(lower() in lower())` 子串匹配（无 LIKE 元字符注入面）✓。
+  ③escalation guard=MaxStage=5 + RunOnce 跳过 ✓。
+- **修复：升级扫描饿死（P2）**——`EscalatableIncidents` 无 stage 上限过滤，卡在 MaxStage
+  的 incident（live alert 恒在、永不 ACK）**永久占据 ORDER BY created_at + LIMIT 200 扫描
+  窗**，最老的 200 个堵死后新 incident 永不升级。SQL 级加
+  `COALESCE(max stage) < $maxStage`（`EscalatableIncidents` 增 maxStage 参数，调用方传
+  `escalation.MaxStage`），Go 侧 guard 保留为双保险。PG 回归 TestEscalationLadder 绿。
+- **P12-002 生产接入端点**：`POST /policies/v1/network-relations`（policies:write）——
+  body 即 DeepFlow 拓扑契约（translate.DeepFlowNetworkRelations 严格解析），落
+  `network_relations` 台账，审计 `network_relations.ingest`。ARC-002 真实样本到位后，
+  拉取器只需 POST 同形状 payload（或直接换拉取源调 store 端口）。
+- **验证**：API 契约测试（401/403/400/200 + 解析边断言）、escalation 单测（含
+  TestLadderStopsAtMaxStage）、PG 回归（TestEscalationLadder/TestNetworkEdge...）全绿；
+  lint 0；make check 全绿（resident 加速）。

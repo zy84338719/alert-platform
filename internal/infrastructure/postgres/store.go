@@ -1711,7 +1711,13 @@ func (s *Store) ReleaseOutboxLease(ctx context.Context, owner string) error {
 
 // EscalatableIncidents returns open incidents whose last escalation (or
 // creation) is older than every — the 5-minute un-ACK ladder.
-func (s *Store) EscalatableIncidents(ctx context.Context, every time.Duration) ([]escalation.EscalationCandidate, error) {
+// EscalatableIncidents returns open incidents whose last escalation (or
+// creation) is older than every — the 5-minute un-ACK ladder. maxStage bounds
+// the scan: incidents already at the cap are EXCLUDED here (not just skipped
+// by the caller) — a capped incident with live alerts stays escalatable
+// forever and would otherwise occupy the LIMIT window permanently, starving
+// newer incidents out of the scan (P13 43-cluster finding).
+func (s *Store) EscalatableIncidents(ctx context.Context, every time.Duration, maxStage int) ([]escalation.EscalationCandidate, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT i.id::text, i.tenant_id::text, i.created_at,
 		       COALESCE((SELECT max(e.stage) FROM incident_escalations e WHERE e.incident_id=i.id), 0),
@@ -1720,6 +1726,7 @@ func (s *Store) EscalatableIncidents(ctx context.Context, every time.Duration) (
 		WHERE i.status='open'
 		  AND i.created_at < now() - $1::interval
 		  AND COALESCE((SELECT max(e.notified_at) FROM incident_escalations e WHERE e.incident_id=i.id), i.created_at) < now() - $1::interval
+		  AND COALESCE((SELECT max(e.stage) FROM incident_escalations e WHERE e.incident_id=i.id), 0) < $2
 		  -- Only escalate incidents that still carry a live alert. Without this
 		  -- an incident whose alerts all resolved stays 'open' (nothing closes
 		  -- it automatically) and keeps climbing the ladder forever — observed
@@ -1730,7 +1737,7 @@ func (s *Store) EscalatableIncidents(ctx context.Context, every time.Duration) (
 		              WHERE ia.incident_id = i.id AND ai.monitor_state <> 'resolved')
 		ORDER BY i.created_at
 		LIMIT 200`,
-		secondsOf(every))
+		secondsOf(every), maxStage)
 	if err != nil {
 		return nil, err
 	}

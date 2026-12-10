@@ -15,7 +15,7 @@ type fakeStore struct {
 	cands    []EscalationCandidate
 }
 
-func (f *fakeStore) EscalatableIncidents(context.Context, time.Duration) ([]EscalationCandidate, error) {
+func (f *fakeStore) EscalatableIncidents(context.Context, time.Duration, int) ([]EscalationCandidate, error) {
 	f.scans++
 	return f.cands, nil
 }
@@ -101,7 +101,7 @@ type recordStore struct {
 	recorded []string
 }
 
-func (r *recordStore) EscalatableIncidents(context.Context, time.Duration) ([]EscalationCandidate, error) {
+func (r *recordStore) EscalatableIncidents(context.Context, time.Duration, int) ([]EscalationCandidate, error) {
 	return r.cands, nil
 }
 func (r *recordStore) RecordEscalation(_ context.Context, c EscalationCandidate, _ int64) error {

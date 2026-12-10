@@ -25,7 +25,7 @@ const MaxStage = 5
 
 // Store is the escalation persistence port.
 type Store interface {
-	EscalatableIncidents(ctx context.Context, every time.Duration) ([]EscalationCandidate, error)
+	EscalatableIncidents(ctx context.Context, every time.Duration, maxStage int) ([]EscalationCandidate, error)
 	RecordEscalation(ctx context.Context, cand EscalationCandidate, policyVersion int64) error
 	// AcquireLease/ReleaseLease implement the single-flight lease (AUD-008):
 	// only one replica scans + escalates per tick. Empty owner skips leasing
@@ -103,7 +103,7 @@ func (s *Service) RunOnce(ctx context.Context) {
 			logx.CtxInfo(ctx, "auto-correlated alerts into incidents", "merged", merged)
 		}
 	}
-	cands, err := s.store.EscalatableIncidents(ctx, s.every)
+	cands, err := s.store.EscalatableIncidents(ctx, s.every, MaxStage)
 	if err != nil {
 		logx.CtxError(ctx, "escalation scan failed", logx.ErrKey, err)
 		return
