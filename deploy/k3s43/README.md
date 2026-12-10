@@ -1013,3 +1013,61 @@ CSSOM 写入不受限（`el.style.height = ...`），所以占位行改成用 DO
 `kpi-inline`→20px、`fld-min-240`→`min-width: 240px`。
 
 
+
+
+### 23) 为什么两个上游一条告警都不产生（2026-12-10 诊断）
+
+结论：**不是配置问题，也不是阈值没被踩到，是这两个上游根本没有告警评估引擎。**
+两边库里那些「策略」是安装时写进去的出厂默认值，从来没有人配过一条，也从来没有一个进程
+按 `monitoring_frequency` 去评估它们。
+
+#### 证据
+
+| 观察点 | 43 DeepFlow（`deepflow-ce/deepflow-server:v7.1`） | 106 Kylin Insights（schema `v6.6.3.4`） |
+|---|---|---|
+| 策略数量 | 45 条，`state=1` | 40 条，`state=1` |
+| 策略创建时间 | **全部等于 `2026-07-08 09:51:17`**（同一秒） | **全部落在 `2026-09-24 15:28:05` ~ `15:29:17`**（安装期 72 秒内） |
+| 策略名称 | 采集器失联 / 采集器异常 / 采集器 CPU 超限 …（出厂模板） | 逐字一致 |
+| 策略同步到 CH | 正常：`flow_tag.alarm_policy_map` = **45** 行，日志每分钟 `[tagrecorder] ch_alarm_policy.go:41 generate data for ch_alarm_policy` | 同样每分钟 `[tagrecorder] ch_alarm_policy.go:38` |
+| 事件表 | `event.alert_event` = 0、`event.alert_record` = 0、MySQL `alarm_event` / `alarm_event_state` = 0 | `event.alert_event` = 0、`insights.alarm_event` = 0、`sys_event_alarm` = 0 |
+| 评估日志 | 155 天日志中 `alarm` 命中 27 行，**全是 tagrecorder 的策略同步**，无一行评估 | `server` 只有策略同步；`server-querier` 只有前端在数条数（`SELECT COUNT(1) FROM event.alert_event`） |
+| 通知目标 | CE 元数据不保存投递配置 | `alarm_endpoint` = 0（连通知渠道都没配） |
+| 独立告警组件 | `kubectl get deploy,sts` 里没有任何 alarm 组件 | 同样没有 |
+
+#### 源码级确认（CE 不是「开关没打开」，是没有这段代码）
+
+`deepflowio/deepflow` 在 `v7.1` 标签下逐目录核对：
+
+| 目录 | 内容 | 有无告警评估 |
+|---|---|---|
+| `server/cmd` | 只有一个 `server` | 没有独立告警二进制 |
+| `server/controller` | cloud / manager / monitor / recorder / report / statsd / tagrecorder / trisolaris … | 无 alarm 包 |
+| `server/querier` | engine / parse / profile / router / service / tempo … | 无 alarm 包 |
+| `server/ingester` | event（event/decoder/dbwriter）/ flow_* / prometheus … | 只处理 system event 与 alert 的查询 schema |
+| `server/controller/monitor` | analyzer / vtap / license（`pseudo_license.go` 是 Apache 许可证文本，**不是功能授权**） | 无告警评估 |
+
+也就是说：`alert_event` / `alert_record` 在 CE 里是**只有表结构、没有写入方**。告警管理是 EE 能力。
+Kylin Insights 是同一套 CE 谱系的衍生版（同 schema 版本、同种子策略、同 `ch_alarm_policy` 同步行为、
+同 `server` + `server-querier` 拆分），行为一致：前端有告警页面，`server` 侧没有评估活动。
+
+#### 反证：不是「阈值一直没踩到」
+
+「采集器失联」策略一直启用，而 155 天里三个 agent 有明确重启记录（worker01 8 次 / 最近 7d21h，
+worker02 9 次 / 最近 39d，master01 2d8h 前重建）。若评估在跑，这条至少要出过一批事件和评估点；
+实际 `alert_event` 与 `alert_record` 都是 0。
+
+#### 三条可选路径
+
+1. **PromQL 桥（不动上游版本，最快）**：两端 `server` 都暴露 PromQL 兼容查询，实测
+   `GET /prom/api/v1/query_range` → **200**（43：`10.60.226.43:32262`；106：`server` ClusterIP:20416）。
+   43 侧可把阈值规则交给 Prometheus / Alertmanager（AM 已接平台）；106 侧因 43→106 不通，
+   桥必须跑在 106 上，按 Alertmanager 格式推 `POST http://10.60.226.43:30707/ingest/external/alertmanager/v1/events`。
+2. **换 EE / 找厂商要评估服务**：DeepFlow EE 才有告警管理；Kylin 需厂商确认是否提供评估组件。
+3. **维持平台侧就绪**：来源、凭据、摄入通路都已验证，上游一旦能推就立刻可见。
+
+#### 校正第 22 节的两处说法
+
+- 「106」实际是 **`10.44.56.106`**（Kylin V10，hostname `master`；kylin agent 的 `controller-ips: 10.44.56.103/104/105/106`）。
+  `10.60.226.106` 全域不可达。从本机可达（SSH），从 43 集群不可达；反向 106 → `10.60.226.43:30707` = 200，
+  所以桥 / 推送只能部署在 106 侧。
+- 上一节把「45 条策略」当成用户配置，实际是出厂种子；卡点不是「缺投递配置」，而是**缺评估**。
