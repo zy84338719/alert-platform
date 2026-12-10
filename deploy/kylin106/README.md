@@ -163,6 +163,53 @@ WHERE id = 8;
 | 验证 | 21:04 那轮 `fired=0 / rows=0`，事件表 0 行，之后保持 |
 
 从现在起，只有真正越过基线阈值的指标才会产生事件。
+## 推送到 alert-platform（2026-12-10 打通）
+
+事件除了写回 Kylin 自己的 `event.alert_event`，还会按 Alertmanager webhook 格式推给我们平台，
+使 43 控制台的「告警」页能看到 Kylin 的告警。
+
+**配置**：`/opt/ki-alarm-eval/platform.json`（0600）
+
+```
+{"url":"http://10.60.226.43:30707","token":"aps_…（来源 kylin-insights-106 的凭据）","enabled":true}
+```
+
+**推送端点**：`POST /ingest/external/alertmanager/v1/events`，头 `Authorization: Bearer <来源凭据>`。
+106 → 43 单向可达（反向不通），所以推送只能由 106 发起。
+
+**标签映射**（平台 `internal/adapter/translate/alertmanager.go` 的契约）：
+
+| AM label | 取值 | 说明 |
+|---|---|---|
+| `alertname` | 策略名 | 必填，平台据此建 `alert_instances.name` |
+| `cluster` | `kylin106` | 覆盖来源的 cluster fallback |
+| `namespace` | `kylin-insights` | |
+| `severity` | critical / error / warning（按 event_level 1/2/3） | |
+| `uid` | `<policy_id>\|<target_uid>` | 实体标识，同一策略同一对象的生命周期用同一个 |
+| `host` / `instance` | 采集器名 | `instance` 让平台推出 resource_type=instance |
+| `source` | `kylin-insights-server` | |
+
+**episode 语义（关键）**：`resolved` 必须带**与 firing 相同的 `startsAt`**。
+平台的 observation key 是 `hash(uid, signal, alertname, startsAt)`——startsAt 不一致，恢复事件
+会被当成新句子的 firing，或者被判重复丢弃。所以状态机里存了 `first_seen`，恢复时把它作为 startsAt。
+
+**自检**：`alarm_eval.py --push-test` 推一对 firing/resolved（alertname「接入自检 Kylin 链路」）。
+每轮的统计里多了 `platform_pushed` 字段。
+
+### 验证记录
+
+| 项 | 结果 |
+|---|---|
+| 来源健康 | `kylin-insights-106` 从 `stale` 变 `ok`，`last_seen` 每小时刷新 |
+| 自检推送 | firing 1 / resolved 1 → 平台建实例并落 `resolved` |
+| 真实路径 | 临时把 `collect_sender.dropped` 阈值降到必然触发，跑一轮：CH 写 6 行、平台建 **6 个 firing 实例**；阈值复原后两轮正常 → 6 个实例自动转 `resolved` |
+| 清理 | 测试实例已按外键顺序删除（`notification_attempts` → `notification_outbox` → `incident_alerts` → `alert_transitions` → `alert_instances`），平台侧 `kylin106` 归零 |
+
+### 还没做
+
+43 的 DeepFlow 策略结构与 Kylin 同构（`query_params.QUERIES`，库名 `deepflow_tenant`），
+同一套评估逻辑可以复用；但 43 节点没有 python 运行时，落地要么把评估器改写成 Go 子命令塞进
+`alert-platform` 镜像跑 CronJob，要么给 43 单独做一个带 python 的小镜像。这一步还没动。
 ## 已知限制
 
 - **flow_tag 索引已补，但只覆盖 `tag_string_names`**：int 标签（`tag_int_names/values`）目前为空，未写 `_int` 相关记录。

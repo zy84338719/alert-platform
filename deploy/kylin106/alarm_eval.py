@@ -25,6 +25,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+import urllib.request
 
 BT = chr(96)  # 反引号
 
@@ -274,7 +275,7 @@ def next_id(conn, ts, analyzer_id=0):
     return (int(ts) << 32) | ((analyzer_id & 0x3FF) << 22) | (counter & 0x3FFFFF)
 
 
-def mk_row(conn, pol, now, target_uid, keys, tag_vals, value, level):
+def mk_row(conn, pol, now, target_uid, keys, tag_vals, value, level, episode_start=None):
     return {
         "time": now, "_id": next_id(conn, now), "policy_id": pol["id"], "policy_type": 1,
         "alert_policy": pol["name"], "metric_value": value, "event_level": level,
@@ -284,6 +285,7 @@ def mk_row(conn, pol, now, target_uid, keys, tag_vals, value, level):
         "target_uid": target_uid,
         "tag_keys": list(keys),
         "tag_vals": list(tag_vals),
+        "episode_start": int(episode_start or now),
     }
 
 
@@ -312,6 +314,68 @@ def write_events(rows, dry_run):
 
 
 WRITTEN = []
+
+PLATFORM_CONF = os.environ.get("ALARM_PLATFORM_CONF", "/opt/ki-alarm-eval/platform.json")
+LEVEL_SEV = {1: "critical", 2: "error", 3: "warning", 4: "warning", 5: "warning", 6: "info"}
+
+
+def load_platform():
+    try:
+        with open(PLATFORM_CONF) as f:
+            c = json.load(f)
+        if c.get("enabled") and c.get("url") and c.get("token"):
+            return c
+    except Exception:
+        pass
+    return None
+
+
+def am_alert(row, status):
+    tags = dict(zip(row.get("tag_keys", []), row.get("tag_vals", [])))
+    host = tags.get("host", "")
+    starts = int(row.get("episode_start") or row["time"])
+    return {
+        "status": status,
+        "labels": {
+            "alertname": row["alert_policy"],
+            "cluster": "kylin106",
+            "namespace": "kylin-insights",
+            "severity": LEVEL_SEV.get(row["event_level"], "warning"),
+            "uid": "%s|%s" % (row["policy_id"], row["target_uid"]),
+            "policy_id": str(row["policy_id"]),
+            "host": host,
+            "instance": host or "kylin-insights",
+            "source": "kylin-insights-server",
+        },
+        "annotations": {
+            "summary": "%s (%s)" % (row["alert_policy"], host or "global"),
+            "metric_value": str(round(float(row["metric_value"]), 3)),
+            "event_level": str(row["event_level"]),
+        },
+        "startsAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(starts)),
+        "endsAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(row["time"])) if status == "resolved" else "0001-01-01T00:00:00Z",
+    }
+
+
+def push_alerts(alerts, cfg, dry_run):
+    """把事件按 Alertmanager webhook 格式推给 alert-platform。"""
+    if not alerts or not cfg:
+        return 0
+    body = json.dumps({"version": "4", "status": "firing", "receiver": "kylin-insights", "alerts": alerts}).encode("utf-8")
+    url = cfg["url"].rstrip("/") + "/ingest/external/alertmanager/v1/events"
+    if dry_run:
+        print("[dry-run] push %d alerts -> %s" % (len(alerts), url))
+        return len(alerts)
+    req = urllib.request.Request(url, data=body, method="POST")
+    req.add_header("Content-Type", "application/json")
+    req.add_header("Authorization", "Bearer " + cfg["token"])
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            code = resp.getcode()
+    except Exception as e:
+        print("push failed: " + str(e)[:200])
+        return 0
+    return len(alerts) if 200 <= code < 300 else 0
 
 
 def write_flow_tags(conn, rows, dry_run):
@@ -404,6 +468,22 @@ def main():
             print("%d\t%d\t%s\t%d\t%s\t%s\t%s\t%s\t%s" % (
                 pol["id"], pol["id"], pol["name"], len(vals), q(0.5), q(0.95), q(0.99), vals[-1], thr))
         return
+    if "--push-test" in sys.argv:
+        cfg = load_platform()
+        if not cfg:
+            print("no platform config at " + PLATFORM_CONF)
+            return
+        now = int(time.time())
+        base = {"policy_id": 9999, "alert_policy": "接入自检 Kylin 链路", "target_uid": "host=__push_test__",
+                "tag_keys": ["host"], "tag_vals": ["__push_test__"], "metric_value": 1.0, "event_level": 3,
+                "time": now, "episode_start": now - 60}
+        n1 = push_alerts([am_alert(base, "firing")], cfg, dry_run)
+        rec = dict(base)
+        rec["event_level"] = LEVEL_RECOVERED
+        rec["time"] = now
+        n2 = push_alerts([am_alert(rec, "resolved")], cfg, dry_run)
+        print(json.dumps({"firing": n1, "resolved": n2}, ensure_ascii=False))
+        return
     if "--backfill-tags" in sys.argv:
         out = ch_run("select arrayJoin(arrayZip(tag_string_names, tag_string_values)) as p from event.alert_event")
         pairs = []
@@ -473,7 +553,7 @@ def main():
                     # 连续 RECOVER_AFTER 轮正常才判恢复，避免指标抖动时每轮写一对触发/恢复
                     if bump_miss(conn, pol["id"], target_uid) >= RECOVER_AFTER:
                         stats["recovered"] += 1
-                        emitted += write_events([mk_row(conn, pol, now, target_uid, keys, tag_vals, value, LEVEL_RECOVERED)], dry_run)
+                        emitted += write_events([mk_row(conn, pol, now, target_uid, keys, tag_vals, value, LEVEL_RECOVERED, prev[1])], dry_run)
                         conn.execute("delete from firing where policy_id=? and target_uid=?", (pol["id"], target_uid))
                         clear_miss(conn, pol["id"], target_uid)
                         start_cooldown(conn, pol["id"], target_uid, now)
@@ -483,7 +563,7 @@ def main():
             stats["fired"] += 1
             clear_miss(conn, pol["id"], target_uid)
             if not prev or int(prev[0]) != level:
-                emitted += write_events([mk_row(conn, pol, now, target_uid, keys, tag_vals, value, level)], dry_run)
+                emitted += write_events([mk_row(conn, pol, now, target_uid, keys, tag_vals, value, level, int(prev[1]) if prev else now)], dry_run)
                 conn.execute("insert or replace into firing(policy_id,target_uid,level,first_seen,last_value) "
                              "values(?,?,?,?,?)",
                              (pol["id"], target_uid, level, int(prev[1]) if prev else now, value))
@@ -509,12 +589,17 @@ def main():
         row = {"time": now, "_id": next_id(conn, now), "policy_id": pid, "policy_type": 1,
                "alert_policy": pol["name"], "metric_value": lv or 0.0, "event_level": LEVEL_RECOVERED,
                "target_tags": json.dumps(tags, ensure_ascii=False),
-               "tag_names_sql": "[]", "tag_values_sql": "[]", "target_uid": tuid}
+               "tag_names_sql": "[]", "tag_values_sql": "[]", "target_uid": tuid,
+               "tag_keys": [], "tag_vals": [], "episode_start": int(fs)}
         emitted += write_events([row], dry_run)
         conn.execute("delete from firing where policy_id=? and target_uid=?", (pid, tuid))
     conn.execute("delete from cooldown where until < ?", (now - 3600,))  # 过期冷却自动清
     conn.commit()
     stats["flow_tag_rows"] = write_flow_tags(conn, WRITTEN, dry_run)
+    cfg = load_platform()
+    stats["platform_pushed"] = push_alerts(
+        [am_alert(r, "resolved" if r["event_level"] == LEVEL_RECOVERED else "firing") for r in WRITTEN],
+        cfg, dry_run)
     conn.commit()
     stats["rows"] = emitted
     print(json.dumps({"policies": len(policies), "stats": stats, "dry_run": dry_run}, ensure_ascii=False))
