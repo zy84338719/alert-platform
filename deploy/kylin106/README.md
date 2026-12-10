@@ -3,6 +3,9 @@
 平台侧把 106 的 Kylin Insights 当外部源接入时，卡在「策略存在、事件为零」。
 本目录是补齐评估环节的实现：**自己算，再写回产品的 `event.alert_event`**，让原生界面直接显示告警。
 
+> 实现是仓库里的 `cmd/alert-bridge` + `internal/application/upstreambridge`。
+> 最早的原型是 106 上的一个 python 脚本，已下线并移除（见文末），现在只跑 Go 版。
+
 ## 基线
 
 | 项 | 值 |
@@ -45,9 +48,9 @@
    - `Min/Max/Avg/Sum/Count` 直接映射，`Last` → `argMax(expr, time)`
    - `AS` 别名叫什么不重要：别名只做净化，**指标列固定放在最后一列**（解析时 `f[-1]` 是数值、`f[:n]` 是标签）
 3. 与 `threshold_critical/error/warning`（`{"OP":">=","VALUE":70}`）比对，按 critical > error > warning 定级。
-4. 状态机（SQLite，`/var/lib/ki-alarm-eval/state.db`）：进入告警或级别变化写一行；**连续 2 轮正常**
-   （`ALARM_RECOVER_AFTER`，默认 2）才写 `event_level=5`；恢复后进入 **3 轮冷却**
-   （`ALARM_REARM_TICKS`，默认 3），冷却期内即使又超限也不写新事件，避免抖动量产。
+4. 状态机（JSON，`/var/lib/alert-bridge/state.json`）：进入告警或级别变化写一行；**连续 2 轮正常**
+   （`-recover-after`，默认 2）才写 `event_level=5`；恢复后进入 **3 轮冷却**
+   （`-rearm-ticks`，默认 3），冷却期内即使又超限也不写新事件，避免抖动量产。
 5. 写 `event.alert_event`（Distributed → `alert_event_local`），`_id` 按 `alert_event_writer.go:SetId` 的规则
    `time<<32 | analyzerId<<22 | counter` 生成；`team_id/user_id` 取 1（与策略表一致）。
 6. **同步 flow_tag 索引**（等价 ingester 的 `GenerateNewFlowTags`）：每个标签写一行
@@ -59,10 +62,11 @@
 ## 部署（106）
 
 ```
-/opt/ki-alarm-eval/alarm_eval.py     # 评估器
-/opt/ki-alarm-eval/run.sh            # 包装脚本（flock 防并发），日志 /var/log/ki-alarm-eval.log
-/var/lib/ki-alarm-eval/state.db      # 状态机 + 标签去重记账
-# crontab: * * * * * /opt/ki-alarm-eval/run.sh
+/opt/ki-alarm-bridge/alert-bridge     # 评估器（cmd/alert-bridge 的静态 linux/amd64 产物）
+/opt/ki-alarm-bridge/run.sh           # 包装脚本（flock 防并发），日志 /var/log/alert-bridge.log
+/var/lib/alert-bridge/state.json      # 状态机 + 标签去重记账
+/etc/alert-bridge.env                 # 0600：DSN、CH、平台地址与来源凭据
+# crontab: * * * * * /opt/ki-alarm-bridge/run.sh
 ```
 
 首次部署需要在 ClickHouse 建 4 张索引表（Distributed + 各自的 `_local`），
@@ -73,9 +77,10 @@ flow_tag.alert_event_custom_field        / _local          ReplicatedReplacingMe
 flow_tag.alert_event_custom_field_value  / _local          ReplicatedSummingMergeTree
 ```
 
-历史事件补索引：`python3 /opt/ki-alarm-eval/alarm_eval.py --backfill-tags`（可加 `--dry-run`）。
+历史事件补索引：Go 版没有单独的回填子命令，`-dry-run` 只做评估不落库；需要回填时直接按
+`flow_tag.alert_event_custom_field(_value)` 的列手写 INSERT（python 原型里的 `--backfill-tags` 已随原型移除）。
 
-停用：`crontab -l | grep -v ki-alarm-eval | crontab -`
+停用：`crontab -l | grep -v alert-bridge | crontab -`
 
 ## 实测（2026-12-10）
 
@@ -127,7 +132,17 @@ WHERE id = 8;
 
 ## 逐条按基线调阈值（2026-12-10）
 
-`--baseline 6` 会把每条策略按 1 分钟分桶、拉 6 小时历史，算出 p50/p95/p99/max（每个 host 一个样本）。
+基线是用下面这条 SQL 现算的（按 1 分钟分桶、拉 6 小时，每个 host 一个样本；python 原型里的 `--baseline` 已随原型移除）：
+
+```sql
+SELECT quantile(0.5)(v), quantile(0.95)(v), quantile(0.99)(v), max(v)
+FROM (SELECT toStartOfInterval(time, toIntervalMinute(1)) b,
+             tag_values[indexOf(tag_names,'host')] h,
+             Min(metrics_float_values[indexOf(metrics_float_names,'max_millicpus_ratio')])*100 v
+      FROM kylin_insights_tenant.kylin_insights_collector_local
+      WHERE time > now()-21600 AND virtual_table_name='kylin_insights_agent_monitor'
+      GROUP BY b,h)
+```
 结果很直白：**多条策略的阈值 `>=1` 远低于常态值**，于是每分钟都在「超限/正常」之间跳。
 
 取新阈值的规则：`new = max(2, ceil(p99 × 2))`；当 `p99 = 0`（只有偶发尖峰）时用 `max / 2`，保证尖峰仍能触发。
@@ -168,7 +183,7 @@ WHERE id = 8;
 事件除了写回 Kylin 自己的 `event.alert_event`，还会按 Alertmanager webhook 格式推给我们平台，
 使 43 控制台的「告警」页能看到 Kylin 的告警。
 
-**配置**：`/opt/ki-alarm-eval/platform.json`（0600）
+**配置**：`/etc/alert-bridge.env`（0600）里的 `BRIDGE_PLATFORM_URL` / `BRIDGE_PLATFORM_TOKEN`
 
 ```
 {"url":"http://10.60.226.43:30707","token":"aps_…（来源 kylin-insights-106 的凭据）","enabled":true}
@@ -193,8 +208,8 @@ WHERE id = 8;
 平台的 observation key 是 `hash(uid, signal, alertname, startsAt)`——startsAt 不一致，恢复事件
 会被当成新句子的 firing，或者被判重复丢弃。所以状态机里存了 `first_seen`，恢复时把它作为 startsAt。
 
-**自检**：`alarm_eval.py --push-test` 推一对 firing/resolved（alertname「接入自检 Kylin 链路」）。
-每轮的统计里多了 `platform_pushed` 字段。
+**自检**：把一个策略的阈值临时降到必然触发，跑一轮 `alert-bridge`，看返回里的 `events/pushed`；
+恢复阈值后再跑两轮看 `recovered`。每轮输出里 `pushed` 和 `flow_tags` 分别是推送与索引写入条数。
 
 ### 验证记录
 
@@ -219,7 +234,7 @@ WHERE id = 8;
 | `cmd/alert-bridge` | 一次性执行：读策略 → 查 CH → 判阈值 → 写回 → 推送 |
 | `internal/application/upstreambridge` | 策略 SQL 翻译、阈值判定、状态机、AM 载荷（含单元测试） |
 
-关键行为与 python 版保持一致：标签列在前、指标在最后一列；`resolved` 带 episode 起点；
+关键行为：标签列在前、指标在最后一列；`resolved` 带 episode 起点；
 连续 2 轮正常才恢复；恢复后 3 轮冷却。差异是状态存在 JSON 文件（`/var/lib/alert-bridge/state.json`），
 每轮原子写回。
 
@@ -234,7 +249,7 @@ WHERE id = 8;
 
 **CH 访问方式**：Kylin 的 ClickHouse 只在 `default/networks/ip`（127.0.0.1 与 Pod 网段）允许连接，
 宿主机直连 HTTP 会 `AUTHENTICATION_FAILED`。所以桥上默认走 `-ch-pod`（`kubectl exec` 进 CH Pod，
-和原来的 python 版同一条路径）；HTTP 方式（`-ch-url`）保留给将来网络放开的场景。
+）；HTTP 方式（`-ch-url`）保留给将来网络放开的场景。
 
 **口径核对**：切换时用 `-dry-run` 与新二进制对比，输出一致——
 `{"policies":40,"evaluated":29,"skipped":11,"events":0}`。
@@ -243,8 +258,8 @@ WHERE id = 8;
 `events:6 / pushed:6 / firing:6`，CH 落 6 行、平台建 6 个 firing 实例；阈值复原后两轮
 `recovered:6`，平台自动转 resolved。测试实例与 CH 行已按外键顺序清理。
 
-**回退到 python 版**：`crontab -l | grep -v alert-bridge | crontab -` 后把 `ki-alarm-eval` 那行加回。
-python 版仍留在 `/opt/ki-alarm-eval/`。
+**python 原型已移除**：106 上的 `/opt/ki-alarm-eval`、`/var/lib/ki-alarm-eval` 与日志一并删除，
+仓库里的 `deploy/kylin106/alarm_eval.py` / `run.sh` 也删了（历史版本见 git）。现在只有 Go 版在读策略、写回、推送。
 
 ### DeepFlow（43）为什么没接
 

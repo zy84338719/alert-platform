@@ -42,6 +42,8 @@ func main() {
 		chContainer = flag.String("ch-container", envOr("BRIDGE_CH_CONTAINER", "clickhouse"), "container name inside ch-pod")
 		chNamespace = flag.String("ch-namespace", envOr("BRIDGE_CH_NAMESPACE", "kylin-insights"), "namespace of ch-pod")
 		alertTable  = flag.String("alert-event-table", envOr("BRIDGE_ALERT_TABLE", "event.alert_event"), "vendor alert_event table for write-back (empty disables)")
+		flowTagDB   = flag.String("flowtag-db", envOr("BRIDGE_FLOWTAG_DB", "flow_tag"), "flow_tag database")
+		flowTagPfx  = flag.String("flowtag-prefix", envOr("BRIDGE_FLOWTAG_PREFIX", "alert_event"), "flow_tag table prefix for the native UI index (empty disables)")
 		platformURL = flag.String("platform-url", envOr("BRIDGE_PLATFORM_URL", ""), "platform base URL (empty disables the push)")
 		platformTok = flag.String("platform-token", envOr("BRIDGE_PLATFORM_TOKEN", ""), "source credential for /ingest/external/alertmanager/v1/events")
 		clusterID   = flag.String("cluster-id", envOr("BRIDGE_CLUSTER_ID", ""), "cluster label for pushed alerts")
@@ -75,6 +77,8 @@ func main() {
 		CHContainer:     *chContainer,
 		CHNamespace:     *chNamespace,
 		AlertEventTable: *alertTable,
+		FlowTagDatabase: *flowTagDB,
+		FlowTagPrefix:   *flowTagPfx,
 		PlatformURL:     *platformURL,
 		PlatformToken:   *platformTok,
 		ClusterID:       *clusterID,

@@ -39,6 +39,10 @@ type Config struct {
 	// AlertEventTable is the vendor's alert_event table written back to
 	// (empty disables write-back).
 	AlertEventTable string
+	// FlowTag write-back keeps the vendor UI's tag filters working
+	// (empty prefix disables it).
+	FlowTagDatabase string
+	FlowTagPrefix   string
 	// Platform push target (empty disables the push).
 	PlatformURL   string
 	PlatformToken string
@@ -157,6 +161,9 @@ type State struct {
 	Firing   map[string]Entry `json:"firing"`
 	Miss     map[string]int   `json:"miss"`
 	Cooldown map[string]int64 `json:"cooldown"`
+	// SentFields / SentValues dedupe the flow_tag index writes.
+	SentFields map[string]bool `json:"sent_fields,omitempty"`
+	SentValues map[string]bool `json:"sent_values,omitempty"`
 }
 
 // Entry is one open episode.
@@ -374,6 +381,7 @@ type Result struct {
 	Skipped   int `json:"skipped"`
 	Events    int `json:"events"`
 	Pushed    int `json:"pushed"`
+	FlowTags  int `json:"flow_tags"`
 	Firing    int `json:"firing"`
 	Recovered int `json:"recovered"`
 }
@@ -500,6 +508,11 @@ func Run(ctx context.Context, c *Config) (Result, error) {
 	}
 	if err := WriteBack(ctx, c, events, nextID); err != nil {
 		evalErr = append(evalErr, fmt.Sprintf("write-back: %v", err))
+	}
+	if n, err := WriteFlowTags(ctx, c, state, events); err != nil {
+		evalErr = append(evalErr, fmt.Sprintf("flow_tag: %v", err))
+	} else {
+		res.FlowTags = n
 	}
 	pushed, err := Push(ctx, c, events)
 	if err != nil {
