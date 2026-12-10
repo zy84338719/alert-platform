@@ -36,6 +36,7 @@ CH_TABLE = "kylin_insights_collector_local"
 ALERT_TABLE = "event.alert_event"
 STATE_DB = os.environ.get("ALARM_EVAL_STATE", "/var/lib/ki-alarm-eval/state.db")
 KUBECTL_TIMEOUT = 25
+RECOVER_AFTER = int(os.environ.get("ALARM_RECOVER_AFTER", "2"))  # 连续 N 轮正常才写恢复
 
 LEVEL_CRITICAL, LEVEL_ERROR, LEVEL_WARNING, LEVEL_NODATA, LEVEL_RECOVERED, LEVEL_INFO = 1, 2, 3, 4, 5, 6
 
@@ -233,8 +234,21 @@ def open_state():
     conn.execute("create table if not exists firing(policy_id integer, target_uid text, level integer, "
                  "first_seen integer, last_value real, primary key(policy_id, target_uid))")
     conn.execute("create table if not exists meta(k text primary key, v integer)")
+    conn.execute("create table if not exists miss(policy_id integer, target_uid text, n integer, "
+                 "primary key(policy_id, target_uid))")
     conn.commit()
     return conn
+
+
+def bump_miss(conn, pid, tuid):
+    row = conn.execute("select n from miss where policy_id=? and target_uid=?", (pid, tuid)).fetchone()
+    n = (row[0] if row else 0) + 1
+    conn.execute("insert or replace into miss(policy_id,target_uid,n) values(?,?,?)", (pid, tuid, n))
+    return n
+
+
+def clear_miss(conn, pid, tuid):
+    conn.execute("delete from miss where policy_id=? and target_uid=?", (pid, tuid))
 
 
 def next_id(conn, ts, analyzer_id=0):
@@ -343,11 +357,15 @@ def main():
                                 (pol["id"], target_uid)).fetchone()
             if level == LEVEL_RECOVERED:
                 if prev:
-                    stats["recovered"] += 1
-                    emitted += write_events([mk_row(conn, pol, now, target_uid, keys, tag_vals, value, LEVEL_RECOVERED)], dry_run)
-                    conn.execute("delete from firing where policy_id=? and target_uid=?", (pol["id"], target_uid))
+                    # 连续 RECOVER_AFTER 轮正常才判恢复，避免指标抖动时每轮写一对触发/恢复
+                    if bump_miss(conn, pol["id"], target_uid) >= RECOVER_AFTER:
+                        stats["recovered"] += 1
+                        emitted += write_events([mk_row(conn, pol, now, target_uid, keys, tag_vals, value, LEVEL_RECOVERED)], dry_run)
+                        conn.execute("delete from firing where policy_id=? and target_uid=?", (pol["id"], target_uid))
+                        clear_miss(conn, pol["id"], target_uid)
                 continue
             stats["fired"] += 1
+            clear_miss(conn, pol["id"], target_uid)
             if not prev or int(prev[0]) != level:
                 emitted += write_events([mk_row(conn, pol, now, target_uid, keys, tag_vals, value, level)], dry_run)
                 conn.execute("insert or replace into firing(policy_id,target_uid,level,first_seen,last_value) "
@@ -362,6 +380,9 @@ def main():
         pol = next((p for p in policies if p["id"] == pid), None)
         if pol is None:
             continue
+        if bump_miss(conn, pid, tuid) < RECOVER_AFTER:
+            continue
+        clear_miss(conn, pid, tuid)
         stats["recovered"] += 1
         tags = {}
         for kv in tuid.split("|"):

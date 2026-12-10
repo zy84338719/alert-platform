@@ -75,8 +75,8 @@ d48579ab06bb35d596c2c6431e2b045c440d62feb25cbb7c8d1a5cfebd9a6932  ./deploy/helm/
 bf66f9515b48f6ded520ddfe7050810a0cb4cfba5c22dcbdac2b360b5201931e  ./deploy/k3s43/55-prometheus-rbac.yaml
 66e0f9ac5f3f5063f7e7753930b6d0be5a5389f1b70d8b7c6e9258f3c9969330  ./deploy/k3s43/README.md
 053c1009a7bf204277d226cd68bdf5e0aa199616e3883bbeb437e54c240cc935  ./deploy/k3s43/import-image.sh
-9c6cbe825591f8c11017b0ddd949ce92f3edbeb3075db744c747524e7484ea91  ./deploy/kylin106/README.md
-f5acabe7ea0d2b95b72f0725a9a9bccc8a30c3df3f7012190efa782be905cb12  ./deploy/kylin106/alarm_eval.py
+a2faaa9a7c4c1310aa1a532c30de0a6b31351999cebd1d6605d94c61e3196d82  ./deploy/kylin106/README.md
+aa5fa462de3cb54b920b14e35ee3345f484f622ae96be8039e9e7f079e421035  ./deploy/kylin106/alarm_eval.py
 b1938fbf7acb39c5bc74a3a50b8a857d99c2c5ac5849b06ba778c353894237c1  ./deploy/kylin106/run.sh
 2e8e573f8b65c24579917c31a7ca1a742fc8267e2d72f35ed180cfdeebb4805a  ./deploy/rpi-k3s/image-import.yaml
 56e6577c5e384b24382ffbf34496a7e6bec813db46d3459f4e9bedb0f314b85a  ./deploy/shadow/README.md
