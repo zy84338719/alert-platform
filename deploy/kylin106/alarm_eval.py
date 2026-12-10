@@ -37,6 +37,8 @@ ALERT_TABLE = "event.alert_event"
 STATE_DB = os.environ.get("ALARM_EVAL_STATE", "/var/lib/ki-alarm-eval/state.db")
 KUBECTL_TIMEOUT = 25
 RECOVER_AFTER = int(os.environ.get("ALARM_RECOVER_AFTER", "2"))  # 连续 N 轮正常才写恢复
+REARM_TICKS = int(os.environ.get("ALARM_REARM_TICKS", "3"))  # 恢复后冷却 N 轮，抑制抖动重新触发
+TICK_SECONDS = 60
 
 LEVEL_CRITICAL, LEVEL_ERROR, LEVEL_WARNING, LEVEL_NODATA, LEVEL_RECOVERED, LEVEL_INFO = 1, 2, 3, 4, 5, 6
 
@@ -236,6 +238,8 @@ def open_state():
     conn.execute("create table if not exists meta(k text primary key, v integer)")
     conn.execute("create table if not exists miss(policy_id integer, target_uid text, n integer, "
                  "primary key(policy_id, target_uid))")
+    conn.execute("create table if not exists cooldown(policy_id integer, target_uid text, until integer, "
+                 "primary key(policy_id, target_uid))")
     conn.commit()
     return conn
 
@@ -249,6 +253,16 @@ def bump_miss(conn, pid, tuid):
 
 def clear_miss(conn, pid, tuid):
     conn.execute("delete from miss where policy_id=? and target_uid=?", (pid, tuid))
+
+
+def in_cooldown(conn, pid, tuid, now):
+    row = conn.execute("select until from cooldown where policy_id=? and target_uid=?", (pid, tuid)).fetchone()
+    return bool(row and now < row[0])
+
+
+def start_cooldown(conn, pid, tuid, now):
+    conn.execute("insert or replace into cooldown(policy_id,target_uid,until) values(?,?,?)",
+                 (pid, tuid, now + REARM_TICKS * TICK_SECONDS))
 
 
 def next_id(conn, ts, analyzer_id=0):
@@ -363,7 +377,10 @@ def main():
                         emitted += write_events([mk_row(conn, pol, now, target_uid, keys, tag_vals, value, LEVEL_RECOVERED)], dry_run)
                         conn.execute("delete from firing where policy_id=? and target_uid=?", (pol["id"], target_uid))
                         clear_miss(conn, pol["id"], target_uid)
+                        start_cooldown(conn, pol["id"], target_uid, now)
                 continue
+            if in_cooldown(conn, pol["id"], target_uid, now):
+                continue  # 刚恢复过，冷却期内不重新触发
             stats["fired"] += 1
             clear_miss(conn, pol["id"], target_uid)
             if not prev or int(prev[0]) != level:
@@ -383,6 +400,7 @@ def main():
         if bump_miss(conn, pid, tuid) < RECOVER_AFTER:
             continue
         clear_miss(conn, pid, tuid)
+        start_cooldown(conn, pid, tuid, now)
         stats["recovered"] += 1
         tags = {}
         for kv in tuid.split("|"):

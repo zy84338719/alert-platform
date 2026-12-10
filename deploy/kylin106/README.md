@@ -46,7 +46,8 @@
    - `AS` 别名叫什么不重要：别名只做净化，**指标列固定放在最后一列**（解析时 `f[-1]` 是数值、`f[:n]` 是标签）
 3. 与 `threshold_critical/error/warning`（`{"OP":">=","VALUE":70}`）比对，按 critical > error > warning 定级。
 4. 状态机（SQLite，`/var/lib/ki-alarm-eval/state.db`）：进入告警或级别变化写一行；**连续 2 轮正常**
-   （`ALARM_RECOVER_AFTER`，默认 2）才写 `event_level=5`，避免指标抖动时每轮写一对触发/恢复。
+   （`ALARM_RECOVER_AFTER`，默认 2）才写 `event_level=5`；恢复后进入 **3 轮冷却**
+   （`ALARM_REARM_TICKS`，默认 3），冷却期内即使又超限也不写新事件，避免抖动量产。
 5. 写 `event.alert_event`（Distributed → `alert_event_local`），`_id` 按 `alert_event_writer.go:SetId` 的规则
    `time<<32 | analyzerId<<22 | counter` 生成；`team_id/user_id` 取 1（与策略表一致）。
 
@@ -78,7 +79,7 @@
 ## 抖动
 
 按分钟窗口计数的策略（`采集器 WARN/ERR 日志过多`、`*_drops`）数据本身会在 0 和 2 之间跳，
-即使有 2 轮恢复门槛，运行中仍会出现周期性的触发/恢复对——这是数据特性，不是评估器缺陷。
+即使有 2 轮恢复门槛 + 3 轮冷却，运行中仍可能看到周期性的触发/恢复对——这是数据特性，不是评估器缺陷。
 要更稳，把该策略的 `window_size` 调大（窗口内累计更平滑），或在 `query_params` 里加 `delay`。
 
 ## 已知限制
