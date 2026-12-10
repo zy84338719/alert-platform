@@ -90,7 +90,7 @@ b8fc618f2f728f8287cd940cbc9a8707f0cd41c5cfcf1473b08f7d6f70a852d0  ./docs/05-存�
 77cb7a4c46479378c1b23ea33df3f1c3d8b4b44d3059393d16b0b02029924b66  ./docs/09-测试与验收.md
 eba3c05b0d05dcf7e24c54cc0d37dfa053a8520afd8111842567789e52c2ab93  ./docs/10-研发排期与里程碑.md
 d05eeff7a83a651721a292783ca7eb28c76f262e8c8df5755f00af1439c118f9  ./docs/11-API事件与错误语义.md
-ebf7ac0b5deec4bcd13bedbfe54c02ab9349b70759caad96779bb147b92ad144  ./docs/12-环境搭建与发布操作.md
+76f1852190fdfe8b8f5d6bbda9e6c4ebd48d1cebd974cd0d7fc1666ac6403d4a  ./docs/12-环境搭建与发布操作.md
 1484148067a483cba7433bdf99c983dab99bdace9ef133f97ef5fe21de81fc9d  ./docs/13-分阶段任务验收标准.md
 2ac5c98afce03af6a8047939e53d4dd6580bceb765384ff366ff772b8a3e3d5d  ./docs/adr/ADR-001-架构与模块划分.md
 a08dd6a78703743a330036a599d0bf1d56864808b3e64de30fbf4e79e9482dc0  ./docs/adr/ADR-002-权威状态与恢复语义.md
@@ -398,7 +398,7 @@ cb4655e6cd227b10560b8775b9695fe2b833f901512897c764b01fc247653994  ./migrations/0
 6ea7612a0744fcd74fc3634d43eec977874a984c96730f432876429bfe0eb547  ./migrations/0022_correlation_lookup_indexes.up.sql
 ccd11a0fefec2ef4997871b9ead809054bbbf7e63ece1f1d74633f0307c5d4fc  ./migrations/0023_alert_rules.down.sql
 36dee06a9569b423fd36e8c299b14112d7376fc749b56f7f7ad001fedbbdd57f  ./migrations/0023_alert_rules.up.sql
-aa639e751231c9cab3d13b37f293befa18b6a83f22cfdf289c877f621d0eefb7  ./planning/DEVELOPMENT_LOG.md
+0144895b6a0dfb56ddf975d5216d6fedea06c37664c17005b6300f59b5705204  ./planning/DEVELOPMENT_LOG.md
 97d2cdb288b1a12f2a3502e5f1856a649ffcddad6ff7f4c9dffddda8d11fc579  ./planning/P0-评审纪要-2026-11-13.md
 f5d479698adb00a8b39e65993a964d411db432456ea12a1b46953b0e39ed35c9  ./planning/P10-P13-Production-Roadmap-2026-11-17.md
 49ebcc355985d9b971cb10d46fc07e01444023fcd1787c50a81634d1d9a73ee9  ./planning/P3-v03-评审材料-2026-11-14.md

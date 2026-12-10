@@ -1705,3 +1705,23 @@ SetEnabled/Delete 版本递增、ensureRuleEngineSource 自动建租户 CUSTOM �
 - **验证**：API 契约测试（401/403/400/200 + 解析边断言）、escalation 单测（含
   TestLadderStopsAtMaxStage）、PG 回归（TestEscalationLadder/TestNetworkEdge...）全绿；
   lint 0；make check 全绿（resident 加速）。
+
+---
+
+## 2026-12-08 · R49：rpi-k3s ap-dev 集群升级 REVISION 14（v0.7.0 / schema 23）+ 导入 manifest 固化
+
+- **升级**：节点导入法（runbook docs/12）——本机 `docker buildx build --platform
+  linux/arm64 -t docker.io/library/alert-platform:0.7.0 --load`（Release v0.7.0 同源）→
+  save 34MB tar → 导入 pod（钉 rpi4-011）cp + `nsenter ctr images import` → 节点核实引用
+  `docker.io/library/alert-platform:0.7.0`（arm64/managed）→ `helm upgrade --set
+  image.tag=0.7.0 --wait` → **REVISION 14**，migrate Job Complete **schema 23**
+  （0017–0023 全量应用），api/edge Running、healthz/readyz 200。
+- **治理端点集群验证**：播种 platform_admin token 后，`POST /policies/v1/network-relations`
+  → ingested=1（P12-002 生产接入端点在集群端到端可用）；`GET /policies/v1/revisions` 返回
+  create 修订快照；`GET /policies/v1/validate` 在真实行上正确报 missing_channel。
+- **manifest 固化**：导入 pod manifest 落仓 `deploy/rpi-k3s/image-import.yaml`（P11 证据曾
+  注明「见本轮会话」的缺口补上）。
+- **CI**：28849c5 verify 红一次（MANIFEST 漏 2 个新文件，教训 R33/R45/R48 三犯）→ 569a8cf
+  补 466 文件后 verify/charts/console-ui/image 四 job 全 success。
+- **遗留**：chart Chart.yaml appVersion 仍 0.3.0 未随版本线（helm 元数据，与镜像 tag 口径
+  独立）；tag 触发的镜像构建流水线未建（当前 Release 为源码+说明性质）——两者记为后续项。

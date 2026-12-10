@@ -1,0 +1,26 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: image-import
+  namespace: alert-platform
+spec:
+  # 镜像经节点导入法只存在于该节点（chart nodeSelector 同钉此节点）。
+  nodeName: rpi4-011
+  hostPID: true
+  containers:
+  - name: importer
+    image: busybox:1.36
+    command: ["sleep", "infinity"]
+    securityContext:
+      privileged: true
+    volumeMounts:
+    - name: containerd
+      mountPath: /run/k3s/containerd
+    - name: scratch
+      mountPath: /scratch
+  volumes:
+  - name: containerd
+    hostPath:
+      path: /run/k3s/containerd
+  - name: scratch
+    emptyDir: {}
