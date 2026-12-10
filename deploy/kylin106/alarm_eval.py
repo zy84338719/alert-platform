@@ -232,7 +232,7 @@ def open_state():
     d = os.path.dirname(STATE_DB)
     if d and not os.path.isdir(d):
         os.makedirs(d)
-    conn = sqlite3.connect(STATE_DB)
+    conn = sqlite3.connect(STATE_DB, timeout=30)
     conn.execute("create table if not exists firing(policy_id integer, target_uid text, level integer, "
                  "first_seen integer, last_value real, primary key(policy_id, target_uid))")
     conn.execute("create table if not exists meta(k text primary key, v integer)")
@@ -240,6 +240,8 @@ def open_state():
                  "primary key(policy_id, target_uid))")
     conn.execute("create table if not exists cooldown(policy_id integer, target_uid text, until integer, "
                  "primary key(policy_id, target_uid))")
+    conn.execute("create table if not exists tagsent(field text, value text, primary key(field, value))")
+    conn.execute("create table if not exists tagfield(field text primary key)")
     conn.commit()
     return conn
 
@@ -280,6 +282,8 @@ def mk_row(conn, pol, now, target_uid, keys, tag_vals, value, level):
         "tag_names_sql": "[" + ",".join(ch_str(k) for k in keys) + "]",
         "tag_values_sql": "[" + ",".join(ch_str(v) for v in tag_vals) + "]",
         "target_uid": target_uid,
+        "tag_keys": list(keys),
+        "tag_vals": list(tag_vals),
     }
 
 
@@ -298,11 +302,52 @@ def write_events(rows, dry_run):
             ch_str(r["target_uid"]), "''", "1", "1",
         ]) + ")")
     sql = "INSERT INTO " + ALERT_TABLE + " (" + cols + ") VALUES " + ", ".join(values)
+    if not dry_run:
+        WRITTEN.extend(rows)
     if dry_run:
         print("[dry-run] " + sql[:500] + ("..." if len(sql) > 500 else ""))
         return len(rows)
     ch_run(sql)
     return len(rows)
+
+
+WRITTEN = []
+
+
+def write_flow_tags(conn, rows, dry_run):
+    """同步 flow_tag 索引，等价于 ingester 的 GenerateNewFlowTags：
+    每个标签写一行 field，每个 (field,value) 写一行 field_value。"""
+    if not rows:
+        return 0
+    now = int(time.time())
+    new_fields, new_values = [], []
+    for r in rows:
+        for k, v in zip(r.get("tag_keys", []), r.get("tag_vals", [])):
+            if not conn.execute("select 1 from tagfield where field=?", (k,)).fetchone() and k not in new_fields:
+                new_fields.append(k)
+            if not conn.execute("select 1 from tagsent where field=? and value=?", (k, v)).fetchone() and (k, v) not in new_values:
+                new_values.append((k, v))
+    stmts = []
+    for k in new_fields:
+        stmts.append("INSERT INTO flow_tag.alert_event_custom_field "
+                     "(time," + BT + "table" + BT + ",vpc_id,pod_ns_id,field_type,field_name,field_value_type,team_id) "
+                     "VALUES (%d,'alert_event',0,0,'tag',%s,'string',1)" % (now, ch_str(k)))
+    for k, v in new_values:
+        stmts.append("INSERT INTO flow_tag.alert_event_custom_field_value "
+                     "(time," + BT + "table" + BT + ",vpc_id,pod_ns_id,field_type,field_name,field_value_type,team_id,field_value,count) "
+                     "VALUES (%d,'alert_event',0,0,'tag',%s,'string',1,%s,1)" % (now, ch_str(k), ch_str(v)))
+    if dry_run:
+        if stmts:
+            print("[dry-run] flow_tag: " + str(len(stmts)) + " rows, e.g. " + stmts[0][:200])
+        return len(stmts)
+    for s in stmts:
+        ch_run(s)
+    # 落库成功后再记账，避免 CH 报错时永久丢标签
+    for k in new_fields:
+        conn.execute("insert or replace into tagfield(field) values(?)", (k,))
+    for k, v in new_values:
+        conn.execute("insert or replace into tagsent(field,value) values(?,?)", (k, v))
+    return len(stmts)
 
 
 def main():
@@ -316,6 +361,17 @@ def main():
     if dry_run:
         STATE_DB = "/tmp/ki-alarm-eval-dry.db"
     conn = open_state()
+    if "--backfill-tags" in sys.argv:
+        out = ch_run("select arrayJoin(arrayZip(tag_string_names, tag_string_values)) as p from event.alert_event")
+        pairs = []
+        for line in out.split("\n"):
+            m = re.match(r"^\('(.*?)','(.*?)'\)$", line.strip())
+            if m:
+                pairs.append((m.group(1), m.group(2)))
+        n = write_flow_tags(conn, [{"tag_keys": [k], "tag_vals": [v]} for k, v in pairs], dry_run)
+        conn.commit()
+        print(json.dumps({"backfill_pairs": len(pairs), "flow_tag_rows": n, "dry_run": dry_run}, ensure_ascii=False))
+        return
     policies = load_policies()
     now = int(time.time())
     emitted = 0
@@ -413,6 +469,8 @@ def main():
                "tag_names_sql": "[]", "tag_values_sql": "[]", "target_uid": tuid}
         emitted += write_events([row], dry_run)
         conn.execute("delete from firing where policy_id=? and target_uid=?", (pid, tuid))
+    conn.commit()
+    stats["flow_tag_rows"] = write_flow_tags(conn, WRITTEN, dry_run)
     conn.commit()
     stats["rows"] = emitted
     print(json.dumps({"policies": len(policies), "stats": stats, "dry_run": dry_run}, ensure_ascii=False))

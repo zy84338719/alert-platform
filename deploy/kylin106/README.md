@@ -50,6 +50,9 @@
    （`ALARM_REARM_TICKS`，默认 3），冷却期内即使又超限也不写新事件，避免抖动量产。
 5. 写 `event.alert_event`（Distributed → `alert_event_local`），`_id` 按 `alert_event_writer.go:SetId` 的规则
    `time<<32 | analyzerId<<22 | counter` 生成；`team_id/user_id` 取 1（与策略表一致）。
+6. **同步 flow_tag 索引**（等价 ingester 的 `GenerateNewFlowTags`）：每个标签写一行
+   `flow_tag.alert_event_custom_field`，每个 `(field, value)` 写一行 `alert_event_custom_field_value`，
+   本地 SQLite 记账去重，且**先落库成功再记账**，避免 CH 抖动时永久丢标签。
 
 `event_level` 枚举：1 致命 / 2 错误 / 3 警告 / 4 无数据 / 5 恢复 / 6 信息。
 
@@ -57,10 +60,20 @@
 
 ```
 /opt/ki-alarm-eval/alarm_eval.py     # 评估器
-/opt/ki-alarm-eval/run.sh            # 包装脚本，日志写 /var/log/ki-alarm-eval.log
-/var/lib/ki-alarm-eval/state.db      # 状态机
+/opt/ki-alarm-eval/run.sh            # 包装脚本（flock 防并发），日志 /var/log/ki-alarm-eval.log
+/var/lib/ki-alarm-eval/state.db      # 状态机 + 标签去重记账
 # crontab: * * * * * /opt/ki-alarm-eval/run.sh
 ```
+
+首次部署需要在 ClickHouse 建 4 张索引表（Distributed + 各自的 `_local`），
+DDL 照抄 `flow_tag.event_custom_field(_value)` 只改名，`ON CLUSTER default` 一次到位：
+
+```
+flow_tag.alert_event_custom_field        / _local          ReplicatedReplacingMergeTree
+flow_tag.alert_event_custom_field_value  / _local          ReplicatedSummingMergeTree
+```
+
+历史事件补索引：`python3 /opt/ki-alarm-eval/alarm_eval.py --backfill-tags`（可加 `--dry-run`）。
 
 停用：`crontab -l | grep -v ki-alarm-eval | crontab -`
 
@@ -84,8 +97,8 @@
 
 ## 已知限制
 
-- **不写 `flow_tag`**：ingester 的 `GenerateNewFlowTags` 会把标签写进 flow_tag 索引，评估器直接写 CH 会跳过这一步，
-  界面按标签筛选告警时可能命不中（列表与计数正常）。要补的话，得按 `tag_string_names/tag_string_values` 建 flow_tag 记录。
+- **flow_tag 索引已补，但只覆盖 `tag_string_names`**：int 标签（`tag_int_names/values`）目前为空，未写 `_int` 相关记录。
+  另外这 4 张表是「我们自己」建的（ingester 从不写 alert_event，所以本来不存在），TTL 与官方一致为 72h。
 - **11 条策略不评估**：其中 10 条依赖 EE 内部事件（采集器失联/授权到期等），要接得先有 agent 心跳或授权文件数据源；
   `采集器重启` 走 `PROM_SQL`，评估器暂未实现 PromQL 分支（querier `/prom/api/v1/query_range` 可用，可后续补）。
 - **UI 视觉未验证**：106 的 Web 需要 IAM 登录，本机没有账号；只在数据层用前端同款 SQL（`SELECT COUNT(1) FROM event.alert_event`）验证过。
