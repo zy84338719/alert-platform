@@ -151,6 +151,18 @@ WHERE id = 8;
 
 - 全部 40 条策略的原值备份：`106:/root/ki-alarm-policy-backup-full.txt`（TSV：id / query_params / tc / te / tw）
 - 回滚示例：`UPDATE insights.alarm_policy SET threshold_warning = '{"OP":">=","VALUE":1}' WHERE id = 17;`
+## 干净起步态（2026-12-10 21:05）
+
+阈值按基线调好后，库里剩下的 102 条全是「旧阈值下跑出来」的历史（16:24~20:56）。已清理：
+
+| 项 | 处理 |
+|---|---|
+| 事件行 | 102 条备份到 `106:/root/ki-alarm-events-backup.tsv`（TSV，22K），然后 4 个分片 `TRUNCATE TABLE event.alert_event_local` |
+| `flow_tag` 索引 | **保留**（只是标签字典：2 行 field / 7 行 value），界面筛选框仍有可选值 |
+| 状态机 | `firing=0`、`miss=0`；冷却表加了自动清理（`until < now - 1h`） |
+| 验证 | 21:04 那轮 `fired=0 / rows=0`，事件表 0 行，之后保持 |
+
+从现在起，只有真正越过基线阈值的指标才会产生事件。
 ## 已知限制
 
 - **flow_tag 索引已补，但只覆盖 `tag_string_names`**：int 标签（`tag_int_names/values`）目前为空，未写 `_int` 相关记录。

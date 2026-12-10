@@ -512,6 +512,7 @@ def main():
                "tag_names_sql": "[]", "tag_values_sql": "[]", "target_uid": tuid}
         emitted += write_events([row], dry_run)
         conn.execute("delete from firing where policy_id=? and target_uid=?", (pid, tuid))
+    conn.execute("delete from cooldown where until < ?", (now - 3600,))  # 过期冷却自动清
     conn.commit()
     stats["flow_tag_rows"] = write_flow_tags(conn, WRITTEN, dry_run)
     conn.commit()
