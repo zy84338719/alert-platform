@@ -176,6 +176,8 @@ d1a53acc8240aaed697001e1b434c575f2b8fb7521142233763e6ff4e7bf2a81  ./internal/ada
 19f5c5e3194c0c34e87f6ec7eff00b10c20b3d3e61a6eb876f70adebbf84e453  ./internal/adapter/inbound/http/v1/pathparam_test.go
 c82a39b100541b0459bd81a3c16d914891ef28ef2ff2d0f9a9428e19ca4d9a34  ./internal/adapter/inbound/http/v1/platform_api.go
 4689c39b66fce6d84d58dafd7c94fed3713812ac60191ef224e2308c34617b0f  ./internal/adapter/inbound/http/v1/policy_check_api_test.go
+4492c1f198d4a71d8a113aa1f179bca8045188dc647f82769a47d15cb85f07a4  ./internal/adapter/inbound/http/v1/policy_network_api.go
+1d2d3053a51edb8428acce0ae09c0235763e0489f0e8c42a8fc4c28594bc8aba  ./internal/adapter/inbound/http/v1/policy_network_api_test.go
 2c0255b8a422e1dd55808a5bbaca38dbbb344933e4e6e3bed2d3ad312d2d8e15  ./internal/adapter/inbound/http/v1/policy_quality_api_test.go
 33bac23305c1346dadc4e4e73aa0058d2d362fc14798790245c69382ba0576d5  ./internal/adapter/inbound/http/v1/policy_quality_daily_api_test.go
 47556dfcf052b0908577dfcd4f74c4c47d5f4919e713fc128270c7226c1bc926  ./internal/adapter/inbound/http/v1/policy_revisions_api_test.go
