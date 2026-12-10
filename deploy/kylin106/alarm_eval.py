@@ -1,0 +1,383 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+Kylin Insights 告警评估器 —— 把评估结果写回 event.alert_event，使产品原生界面可见。
+
+背景：kylin-insights-server（DeepFlow CE 谱系）只带告警的「表 + 策略同步 + 查询」，
+没有评估器，event.alert_event 永远为空。本脚本补上评估环节。
+
+设计：策略驱动，不写死检查项。读 insights.alarm_policy 的 query_params，形如
+  {"DATABASE":..,"TABLE":..,"interval":60,"window_size":5,
+   "QUERIES":[{"SELECT":"Min(metrics.x)*100 AS alias","WHERE":"1=1","GROUP_BY":"tag.host"}]}
+（字段名里的点号在原库里带反引号）翻译成 ClickHouse SQL（ext_metrics 是数组列存储），
+与 threshold_critical/error/warning 比对，按状态机写事件行：
+进入或级别变化各写一行，恢复写 event_level=5。
+
+用法：
+  alarm_eval.py --dry-run     # 只打印将要写入的语句，不落库
+  alarm_eval.py               # 真实评估并写回
+"""
+import json
+import os
+import re
+import shlex
+import sqlite3
+import subprocess
+import sys
+import time
+
+BT = chr(96)  # 反引号
+
+NS = "kylin-insights"
+MYSQL_POD = "mysql-0"
+CH_POD = "chi-clickhouse-default-shard1-replica1-0"
+CH_DB = "kylin_insights_tenant"
+CH_TABLE = "kylin_insights_collector_local"
+ALERT_TABLE = "event.alert_event"
+STATE_DB = os.environ.get("ALARM_EVAL_STATE", "/var/lib/ki-alarm-eval/state.db")
+KUBECTL_TIMEOUT = 25
+
+LEVEL_CRITICAL, LEVEL_ERROR, LEVEL_WARNING, LEVEL_NODATA, LEVEL_RECOVERED, LEVEL_INFO = 1, 2, 3, 4, 5, 6
+
+
+def run(cmd):
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    out, err = p.communicate(timeout=KUBECTL_TIMEOUT + 10)
+    return p.returncode, out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
+
+
+def mysql_rows(sql):
+    inner = 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -N --batch -e ' + shlex.quote(sql)
+    rc, out, err = run(["kubectl", "-n", NS, "exec", MYSQL_POD, "--", "sh", "-c", inner])
+    if rc != 0:
+        raise RuntimeError("mysql failed: " + err.strip()[:300])
+    return [l for l in out.split("\n") if l.strip("\r")]
+
+
+def ch_run(sql):
+    rc, out, err = run(["kubectl", "-n", NS, "exec", CH_POD, "-c", "clickhouse", "--",
+                        "clickhouse-client", "-q", sql])
+    if rc != 0:
+        raise RuntimeError("clickhouse failed: " + err.strip()[:400])
+    return out
+
+
+def load_policies():
+    sql = ("select id,name,level,state,ifnull(query_params,''),ifnull(threshold_critical,''),"
+           "ifnull(threshold_error,''),ifnull(threshold_warning,''),monitoring_frequency,"
+           "ifnull(target_field,''),agg,ifnull(data_level,''),ifnull(query_url,'') "
+           "from insights.alarm_policy where deleted=0 and state=1 order by id")
+    out = []
+    for line in mysql_rows(sql):
+        f = line.rstrip("\r").split("\t")
+        if len(f) < 13:
+            continue
+        out.append({
+            "id": int(f[0]), "name": f[1], "level": f[2], "state": f[3],
+            "qp": f[4], "tc": f[5], "te": f[6], "tw": f[7],
+            "freq": f[8], "target_field": f[9], "agg": f[10], "data_level": f[11], "url": f[12],
+        })
+    return out
+
+
+AGG_RE = re.compile(r"(?i)\b(min|max|avg|sum|last|count)\(" + BT + r"([A-Za-z0-9_.\-]+)" + BT + r"\)")
+TOKEN_RE = re.compile(BT + r"([A-Za-z0-9_.\-]+)" + BT)
+
+
+def metric_expr(name):
+    return "metrics_float_values[indexOf(metrics_float_names, '" + name.replace("'", "") + "')]"
+
+
+def tag_expr(name):
+    return "tag_values[indexOf(tag_names, '" + name.replace("'", "") + "')]"
+
+
+def ch_ident(name):
+    return BT + name + BT
+
+
+def strip_bt(text):
+    return re.sub(BT + r"([A-Za-z0-9_.\-]+)" + BT, r"\1", text)
+
+
+def resolve_token(name):
+    """`dispatcher.metrics.kernel_drops` / `metrics.x` / `tag.host` -> 数组列表达式。"""
+    if ".metrics." in name:
+        return metric_expr(name.split(".metrics.", 1)[1])
+    if name.startswith("metrics."):
+        return metric_expr(name[len("metrics."):])
+    if name.startswith("tag."):
+        return tag_expr(name[len("tag."):])
+    if ".tag." in name:
+        return tag_expr(name.split(".tag.", 1)[1])
+    return name
+
+
+def sanitize_alias(name):
+    if ".metrics." in name:
+        name = name.split(".metrics.", 1)[1]
+    elif name.startswith("metrics."):
+        name = name[len("metrics."):]
+    elif name.startswith("tag."):
+        name = name[len("tag."):]
+    return re.sub(r"[^A-Za-z0-9_]", "_", name)
+
+
+def translate_select(sel):
+    """先切出 AS 别名（别名可能和指标同名），别名只做净化，不翻译成数组表达式。"""
+    expr = sel.strip()
+    alias = None
+    m = re.match(r"(?is)^(.*?)\s+as\s+" + BT + r"([A-Za-z0-9_.\-]+)" + BT + r"\s*$", expr)
+    if m:
+        expr, alias = m.group(1), m.group(2)
+
+    def wrap(mm):
+        fn = mm.group(1).lower()
+        body = resolve_token(mm.group(2))
+        if fn == "last":
+            return "argMax(" + body + ", time)"
+        return fn + "(" + body + ")"
+
+    out = AGG_RE.sub(wrap, expr)
+    out = TOKEN_RE.sub(lambda mm: resolve_token(mm.group(1)), out)
+    if alias:
+        out = out + " AS " + BT + sanitize_alias(alias) + BT
+    return out
+
+
+def translate_group_by(gb):
+    keys = []
+    for part in [p.strip() for p in gb.split(",") if p.strip()]:
+        m = re.match(BT + r"tag\.([A-Za-z0-9_.\-]+)" + BT + r"$", part)
+        if m:
+            keys.append(m.group(1))
+        else:
+            keys.append(strip_bt(part).strip(BT))
+    return keys
+
+
+def ch_str(v):
+    return "'" + str(v).replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+
+def build_sql(qp):
+    table = qp.get("TABLE") or ""
+    interval = int(qp.get("interval") or 60)
+    window = int(qp.get("window_size") or 1)
+    q = (qp.get("QUERIES") or [{}])[0]
+    sel = translate_select(q.get("SELECT") or "")
+    if not sel:
+        raise ValueError("empty SELECT")
+    keys = translate_group_by(q.get("GROUP_BY") or "")
+    # 分组标签在前、指标在最后：解析时 f[-1] 恒为数值，f[:len(keys)] 恒为标签
+    select_parts = []
+    group_parts = []
+    for k in keys:
+        select_parts.append(tag_expr(k) + " AS " + ch_ident(k))
+        group_parts.append(ch_ident(k))
+    select_parts.append(sel)
+    where = (q.get("WHERE") or "1=1").strip()
+    where = TOKEN_RE.sub(lambda m: resolve_token(m.group(1)), where)
+    conds = ["time >= now() - " + str(interval * max(window, 1))]
+    if table:
+        conds.append("virtual_table_name = " + ch_str(table))
+    if where and where != "1=1":
+        conds.append("(" + where + ")")
+    sql = "SELECT " + ", ".join(select_parts) + " FROM " + CH_DB + "." + CH_TABLE + " WHERE " + " AND ".join(conds)
+    if group_parts:
+        sql += " GROUP BY " + ", ".join(group_parts)
+    return sql, keys
+
+
+def parse_thr(raw):
+    if not raw:
+        return None
+    try:
+        obj = json.loads(raw)
+    except Exception:
+        return None
+    op = str(obj.get("OP", "")).strip()
+    try:
+        val = float(obj.get("VALUE"))
+    except Exception:
+        return None
+    return op, val
+
+
+def match_thr(value, thr):
+    if thr is None or value is None:
+        return False
+    op, val = thr
+    table = {
+        ">=": value >= val, "<=": value <= val, ">": value > val,
+        "<": value < val, "==": value == val, "=": value == val, "!=": value != val,
+    }
+    return table.get(op, False)
+
+
+def eval_level(value, pol):
+    if match_thr(value, parse_thr(pol["tc"])):
+        return LEVEL_CRITICAL
+    if match_thr(value, parse_thr(pol["te"])):
+        return LEVEL_ERROR
+    if match_thr(value, parse_thr(pol["tw"])):
+        return LEVEL_WARNING
+    return LEVEL_RECOVERED
+
+
+def open_state():
+    d = os.path.dirname(STATE_DB)
+    if d and not os.path.isdir(d):
+        os.makedirs(d)
+    conn = sqlite3.connect(STATE_DB)
+    conn.execute("create table if not exists firing(policy_id integer, target_uid text, level integer, "
+                 "first_seen integer, last_value real, primary key(policy_id, target_uid))")
+    conn.execute("create table if not exists meta(k text primary key, v integer)")
+    conn.commit()
+    return conn
+
+
+def next_id(conn, ts, analyzer_id=0):
+    row = conn.execute("select v from meta where k='counter'").fetchone()
+    counter = (row[0] if row else 0) + 1
+    conn.execute("insert or replace into meta(k,v) values('counter',?)", (counter,))
+    return (int(ts) << 32) | ((analyzer_id & 0x3FF) << 22) | (counter & 0x3FFFFF)
+
+
+def mk_row(conn, pol, now, target_uid, keys, tag_vals, value, level):
+    return {
+        "time": now, "_id": next_id(conn, now), "policy_id": pol["id"], "policy_type": 1,
+        "alert_policy": pol["name"], "metric_value": value, "event_level": level,
+        "target_tags": json.dumps(dict(zip(keys, tag_vals)), ensure_ascii=False),
+        "tag_names_sql": "[" + ",".join(ch_str(k) for k in keys) + "]",
+        "tag_values_sql": "[" + ",".join(ch_str(v) for v in tag_vals) + "]",
+        "target_uid": target_uid,
+    }
+
+
+def write_events(rows, dry_run):
+    if not rows:
+        return 0
+    cols = ("time,_id,policy_id,policy_type,alert_policy,metric_value,event_level,target_tags,"
+            "tag_string_names,tag_string_values,tag_int_names,tag_int_values,_target_uid,"
+            "_query_region,team_id,user_id")
+    values = []
+    for r in rows:
+        values.append("(" + ",".join([
+            str(r["time"]), str(r["_id"]), str(r["policy_id"]), str(r["policy_type"]),
+            ch_str(r["alert_policy"]), repr(round(float(r["metric_value"]), 6)), str(r["event_level"]),
+            ch_str(r["target_tags"]), r["tag_names_sql"], r["tag_values_sql"], "[]", "[]",
+            ch_str(r["target_uid"]), "''", "1", "1",
+        ]) + ")")
+    sql = "INSERT INTO " + ALERT_TABLE + " (" + cols + ") VALUES " + ", ".join(values)
+    if dry_run:
+        print("[dry-run] " + sql[:500] + ("..." if len(sql) > 500 else ""))
+        return len(rows)
+    ch_run(sql)
+    return len(rows)
+
+
+def main():
+    global STATE_DB
+    dry_run = "--dry-run" in sys.argv
+    verbose = "--verbose" in sys.argv
+    only = set()
+    for i, a in enumerate(sys.argv):
+        if a == "--only" and i + 1 < len(sys.argv):
+            only = set(int(x) for x in sys.argv[i + 1].split(",") if x.strip().isdigit())
+    if dry_run:
+        STATE_DB = "/tmp/ki-alarm-eval-dry.db"
+    conn = open_state()
+    policies = load_policies()
+    now = int(time.time())
+    emitted = 0
+    seen = set()
+    stats = {"evaluated": 0, "unsupported": 0, "fired": 0, "recovered": 0, "rows": 0}
+    for pol in policies:
+        try:
+            qp = json.loads(pol["qp"]) if pol["qp"] else {}
+        except Exception:
+            qp = {}
+        if not isinstance(qp, dict) or not qp.get("QUERIES"):
+            stats["unsupported"] += 1
+            continue
+        if only and pol["id"] not in only:
+            continue
+        try:
+            sql, keys = build_sql(qp)
+            out = ch_run(sql)
+        except Exception as e:
+            print("policy " + str(pol["id"]) + " (" + pol["name"] + ") query failed: " + str(e)[:160])
+            print("  SQL: " + (sql if "sql" in locals() else "?"))
+            continue
+        stats["evaluated"] += 1
+        if verbose:
+            vals = []
+            for row in out.split("\n"):
+                if not row.strip():
+                    continue
+                try:
+                    vals.append(float(row.split("\t")[-1]))
+                except Exception:
+                    pass
+            vmax = max(vals) if vals else None
+            print("policy %s %s rows=%d max=%s thr=%s/%s/%s" % (
+                pol["id"], pol["name"], len(vals), ("%.3f" % vmax) if vmax is not None else "-",
+                pol["tc"] or "-", pol["te"] or "-", pol["tw"] or "-"))
+        for line in out.split("\n"):
+            line = line.rstrip("\r")
+            if not line.strip():
+                continue
+            f = line.split("\t")
+            if len(f) < len(keys) + 1:
+                continue
+            try:
+                value = float(f[-1])
+            except Exception:
+                continue
+            tag_vals = f[:len(keys)]
+            target_uid = "|".join(k + "=" + v for k, v in zip(keys, tag_vals)) or "global"
+            level = eval_level(value, pol)
+            seen.add((pol["id"], target_uid))
+            prev = conn.execute("select level, first_seen from firing where policy_id=? and target_uid=?",
+                                (pol["id"], target_uid)).fetchone()
+            if level == LEVEL_RECOVERED:
+                if prev:
+                    stats["recovered"] += 1
+                    emitted += write_events([mk_row(conn, pol, now, target_uid, keys, tag_vals, value, LEVEL_RECOVERED)], dry_run)
+                    conn.execute("delete from firing where policy_id=? and target_uid=?", (pol["id"], target_uid))
+                continue
+            stats["fired"] += 1
+            if not prev or int(prev[0]) != level:
+                emitted += write_events([mk_row(conn, pol, now, target_uid, keys, tag_vals, value, level)], dry_run)
+                conn.execute("insert or replace into firing(policy_id,target_uid,level,first_seen,last_value) "
+                             "values(?,?,?,?,?)",
+                             (pol["id"], target_uid, level, int(prev[1]) if prev else now, value))
+            else:
+                conn.execute("update firing set last_value=? where policy_id=? and target_uid=?",
+                             (value, pol["id"], target_uid))
+    for pid, tuid, lvl, fs, lv in conn.execute("select policy_id,target_uid,level,first_seen,last_value from firing").fetchall():
+        if (pid, tuid) in seen:
+            continue
+        pol = next((p for p in policies if p["id"] == pid), None)
+        if pol is None:
+            continue
+        stats["recovered"] += 1
+        tags = {}
+        for kv in tuid.split("|"):
+            if "=" in kv:
+                k, v = kv.split("=", 1)
+                tags[k] = v
+        row = {"time": now, "_id": next_id(conn, now), "policy_id": pid, "policy_type": 1,
+               "alert_policy": pol["name"], "metric_value": lv or 0.0, "event_level": LEVEL_RECOVERED,
+               "target_tags": json.dumps(tags, ensure_ascii=False),
+               "tag_names_sql": "[]", "tag_values_sql": "[]", "target_uid": tuid}
+        emitted += write_events([row], dry_run)
+        conn.execute("delete from firing where policy_id=? and target_uid=?", (pid, tuid))
+    conn.commit()
+    stats["rows"] = emitted
+    print(json.dumps({"policies": len(policies), "stats": stats, "dry_run": dry_run}, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

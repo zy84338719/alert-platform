@@ -1046,7 +1046,10 @@ CSSOM 写入不受限（`el.style.height = ...`），所以占位行改成用 DO
 | `server/ingester` | event（event/decoder/dbwriter）/ flow_* / prometheus … | 只处理 system event 与 alert 的查询 schema |
 | `server/controller/monitor` | analyzer / vtap / license（`pseudo_license.go` 是 Apache 许可证文本，**不是功能授权**） | 无告警评估 |
 
-也就是说：`alert_event` / `alert_record` 在 CE 里是**只有表结构、没有写入方**。告警管理是 EE 能力。
+**更正**：`alert_event` 其实有写入方——ingester 的 `server/ingester/event/dbwriter/alert_event_writer.go`
+（配 `decoder/decoder.go` 的 `handleAlertEvent`）会解 gRPC 上的 `alert_event.AlertEvent` 并落库，
+`GetAlarmEventMetrics()` 也提供了查询口径。缺的是**生产方**：没有任何组件按策略阈值算出事件。
+告警管理本身是 EE 能力，CE 只保留了「消费 + 查询」这一段。
 Kylin Insights 是同一套 CE 谱系的衍生版（同 schema 版本、同种子策略、同 `ch_alarm_policy` 同步行为、
 同 `server` + `server-querier` 拆分），行为一致：前端有告警页面，`server` 侧没有评估活动。
 

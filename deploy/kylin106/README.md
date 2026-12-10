@@ -1,0 +1,85 @@
+# Kylin Insights（106）告警写回
+
+平台侧把 106 的 Kylin Insights 当外部源接入时，卡在「策略存在、事件为零」。
+本目录是补齐评估环节的实现：**自己算，再写回产品的 `event.alert_event`**，让原生界面直接显示告警。
+
+## 基线
+
+| 项 | 值 |
+|---|---|
+| 源码仓库 | `https://om-gitlab.kylinos.cn/obs/kylin-insights-server`（内网，需账号） |
+| 分支 / 提交 | **`main_v5` @ `b5ba112`** |
+| 线上镜像 | `kylin-insights-server:main_v5-20261210-b5ba112f-gitlabci-amd64`（与上表一致） |
+| 命名空间 | `kylin-insights`（106 = `10.44.56.106`，Kylin V10） |
+
+访问方式：本机解析不了 `om-gitlab.kylinos.cn`，但 106 可以（`10.44.13.22`），所以克隆、打包都在 106 上做。
+
+## 为什么需要自己写
+
+`main_v5` 里与告警相关的代码只有三块，没有评估器：
+
+| 位置 | 作用 | 有没有评估 |
+|---|---|---|
+| `server/controller/db/mysql/migration/rawsql/init.sql`（25 条）+ `default_init.sql`（15 条） | `INSERT INTO alarm_policy` 出厂种子，共 **40 条** | — |
+| `server/controller/tagrecorder/ch_alarm_policy.go` | 把策略 `id/name/user_id` 每分钟同步进 CH 的 `flow_tag.alarm_policy_map` | 纯同步 |
+| `server/ingester/event/dbwriter/alert_event_writer.go` + `decoder/decoder.go:429` | **消费者**：解 gRPC 的 `alert_event.AlertEvent` 落 `event.alert_event` | 只是写入端 |
+| `server/querier/.../metrics/alarm_event.go` | 查询口径，`GetAlarmEventMetrics()` 返回空 map（注释 `// TODO`） | — |
+
+`threshold_critical / threshold_error / threshold_warning` 只出现在 `.sql` 里，**没有一行 Go 读它**；
+`server/controller/http` 没有告警路由。所以「谁按阈值算出事件」这一段，产品里没有。
+
+## 设计
+
+策略驱动，不写死检查项。
+
+1. 读 `insights.alarm_policy`（`deleted=0 and state=1`）的 `query_params`：
+   ```
+   {"DATABASE":"kylin_insights_tenant","TABLE":"kylin_insights_agent_monitor","interval":60,"window_size":5,
+    "QUERIES":[{"SELECT":"Min(`metrics.max_millicpus_ratio`)*100 AS `cpu_usage`","WHERE":"1=1",
+                "GROUP_BY":"`tag.host`"}]}
+   ```
+2. 翻译成 ClickHouse SQL。ext_metrics 是**数组列**存储（`tag_names/tag_values/metrics_float_names/metrics_float_values`），
+   逻辑表靠 `virtual_table_name` 区分：
+   - `metrics.X` / `module.metrics.X` → `metrics_float_values[indexOf(metrics_float_names,'X')]`
+   - `tag.Y` → `tag_values[indexOf(tag_names,'Y')]`
+   - `Min/Max/Avg/Sum/Count` 直接映射，`Last` → `argMax(expr, time)`
+   - `AS` 别名叫什么不重要：别名只做净化，**指标列固定放在最后一列**（解析时 `f[-1]` 是数值、`f[:n]` 是标签）
+3. 与 `threshold_critical/error/warning`（`{"OP":">=","VALUE":70}`）比对，按 critical > error > warning 定级。
+4. 状态机（SQLite，`/var/lib/ki-alarm-eval/state.db`）：进入告警或级别变化写一行，恢复正常写 `event_level=5`。
+5. 写 `event.alert_event`（Distributed → `alert_event_local`），`_id` 按 `alert_event_writer.go:SetId` 的规则
+   `time<<32 | analyzerId<<22 | counter` 生成；`team_id/user_id` 取 1（与策略表一致）。
+
+`event_level` 枚举：1 致命 / 2 错误 / 3 警告 / 4 无数据 / 5 恢复 / 6 信息。
+
+## 部署（106）
+
+```
+/opt/ki-alarm-eval/alarm_eval.py     # 评估器
+/opt/ki-alarm-eval/run.sh            # 包装脚本，日志写 /var/log/ki-alarm-eval.log
+/var/lib/ki-alarm-eval/state.db      # 状态机
+# crontab: * * * * * /opt/ki-alarm-eval/run.sh
+```
+
+停用：`crontab -l | grep -v ki-alarm-eval | crontab -`
+
+## 实测（2026-12-10）
+
+| 项 | 结果 |
+|---|---|
+| 策略总数 | 40（state=1, deleted=0） |
+| 可评估 | **29**（`query_params` 带完整 `QUERIES` 规格） |
+| 不支持 | 11（10 条 EE 内部事件：采集器/控制器/数据节点失联、授权与 voucher、policy-event、platform-event；1 条走 `PROM_SQL`） |
+| 取数 | 29 条全部成功，0 失败 |
+| 真实触发 | **5 条**：`invalid_packets`（≥1，实测 2~4，两台采集器）、`采集器 WARN 日志过多`（≥1，三台采集器） |
+| 幂等 | 连续三轮 `rows=0`，库内条数稳定 |
+| 恢复分支 | 用临时状态行验证：写出 `event_level=5` 一行，随后清理（count 回到 5） |
+
+## 已知限制
+
+- **不写 `flow_tag`**：ingester 的 `GenerateNewFlowTags` 会把标签写进 flow_tag 索引，评估器直接写 CH 会跳过这一步，
+  界面按标签筛选告警时可能命不中（列表与计数正常）。要补的话，得按 `tag_string_names/tag_string_values` 建 flow_tag 记录。
+- **11 条策略不评估**：其中 10 条依赖 EE 内部事件（采集器失联/授权到期等），要接得先有 agent 心跳或授权文件数据源；
+  `采集器重启` 走 `PROM_SQL`，评估器暂未实现 PromQL 分支（querier `/prom/api/v1/query_range` 可用，可后续补）。
+- **UI 视觉未验证**：106 的 Web 需要 IAM 登录，本机没有账号；只在数据层用前端同款 SQL（`SELECT COUNT(1) FROM event.alert_event`）验证过。
+- **清理注意**：`DELETE FROM event.alert_event` 在 Distributed 表上不支持（错误码 36），要在每个分片的
+  `event.alert_event_local` 上做 `ALTER TABLE … DELETE … SETTINGS mutations_sync=1`。
