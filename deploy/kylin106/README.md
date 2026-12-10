@@ -95,6 +95,32 @@ flow_tag.alert_event_custom_field_value  / _local          ReplicatedSummingMerg
 即使有 2 轮恢复门槛 + 3 轮冷却，运行中仍可能看到周期性的触发/恢复对——这是数据特性，不是评估器缺陷。
 要更稳，把该策略的 `window_size` 调大（窗口内累计更平滑），或在 `query_params` 里加 `delay`。
 
+## 策略调参（2026-12-10，改的是产品库里的策略本身）
+
+`采集器 WARN 日志过多`（`alarm_policy.id = 8`）原来按「最近 1 分钟 WARN 条数 `>= 1`」判，
+实测三台采集器基线就是 **2~4 条/分钟**（5 分钟累计 6~14），阈值几乎恒真，导致每分钟都可能闪。
+
+| 项 | 调整前 | 调整后 |
+|---|---|---|
+| `query_params.window_size` | 1（1 分钟） | **5**（5 分钟） |
+| `threshold_warning` | `{"OP":">=","VALUE":1}` | **`{"OP":">=","VALUE":20}`** |
+
+只放大窗口不改阈值会更糟：5 分钟累计恒大于 1，告警会变成**常亮不恢复**。所以按基线（约 2 条/分钟）
+把阈值抬到 20（≈ 4 条/分钟），保留「真有尖峰才报」的语义。
+
+- 原值备份：`106:/root/ki-alarm-policy-backup.txt`
+- 回滚：
+
+```sql
+UPDATE insights.alarm_policy
+SET query_params = REPLACE(query_params, '"window_size":5', '"window_size":1'),
+    threshold_warning = '{"OP":">=","VALUE":1}'
+WHERE id = 8;
+```
+
+`采集器 ERR 日志过多`（id = 9）**没动**：实测 error 计数全为 0，本来就不抖。
+调参后观察三轮，策略 8 不再产生触发/恢复对（`rows=0`），事件写入归零。
+
 ## 已知限制
 
 - **flow_tag 索引已补，但只覆盖 `tag_string_names`**：int 标签（`tag_int_names/values`）目前为空，未写 `_int` 相关记录。
