@@ -210,6 +210,47 @@ WHERE id = 8;
 43 的 DeepFlow 策略结构与 Kylin 同构（`query_params.QUERIES`，库名 `deepflow_tenant`），
 同一套评估逻辑可以复用；但 43 节点没有 python 运行时，落地要么把评估器改写成 Go 子命令塞进
 `alert-platform` 镜像跑 CronJob，要么给 43 单独做一个带 python 的小镜像。这一步还没动。
+## Go 桥（cmd/alert-bridge，2026-12-10）
+
+评估器已改写成仓库内的 Go 子命令，不再依赖 106 上的 python 脚本：
+
+| 路径 | 作用 |
+|---|---|
+| `cmd/alert-bridge` | 一次性执行：读策略 → 查 CH → 判阈值 → 写回 → 推送 |
+| `internal/application/upstreambridge` | 策略 SQL 翻译、阈值判定、状态机、AM 载荷（含单元测试） |
+
+关键行为与 python 版保持一致：标签列在前、指标在最后一列；`resolved` 带 episode 起点；
+连续 2 轮正常才恢复；恢复后 3 轮冷却。差异是状态存在 JSON 文件（`/var/lib/alert-bridge/state.json`），
+每轮原子写回。
+
+### 106 上的部署
+
+```
+/opt/ki-alarm-bridge/alert-bridge     # 静态 linux/amd64 二进制
+/opt/ki-alarm-bridge/run.sh           # cron 入口：flock + 日志 /var/log/alert-bridge.log
+/etc/alert-bridge.env                 # 0600：MySQL DSN、CH、平台地址与凭据
+# crontab: * * * * * /opt/ki-alarm-bridge/run.sh
+```
+
+**CH 访问方式**：Kylin 的 ClickHouse 只在 `default/networks/ip`（127.0.0.1 与 Pod 网段）允许连接，
+宿主机直连 HTTP 会 `AUTHENTICATION_FAILED`。所以桥上默认走 `-ch-pod`（`kubectl exec` 进 CH Pod，
+和原来的 python 版同一条路径）；HTTP 方式（`-ch-url`）保留给将来网络放开的场景。
+
+**口径核对**：切换时用 `-dry-run` 与新二进制对比，输出一致——
+`{"policies":40,"evaluated":29,"skipped":11,"events":0}`。
+
+**端到端验证**：临时把 `collect_sender.dropped` 阈值降到必然触发，跑一轮得到
+`events:6 / pushed:6 / firing:6`，CH 落 6 行、平台建 6 个 firing 实例；阈值复原后两轮
+`recovered:6`，平台自动转 resolved。测试实例与 CH 行已按外键顺序清理。
+
+**回退到 python 版**：`crontab -l | grep -v alert-bridge | crontab -` 后把 `ki-alarm-eval` 那行加回。
+python 版仍留在 `/opt/ki-alarm-eval/`。
+
+### DeepFlow（43）为什么没接
+
+43 的 DeepFlow 是 CE：`ext_metrics.metrics` **0 行**，且策略 `query_params` 指向的 `deepflow_tenant`
+库在该部署里根本不存在。二进制可以直接复用到 43，但在有数据之前接上去只会产生零事件，
+所以这一步先不做；等 agent 的系统指标真正写进 `ext_metrics` 再上 CronJob。
 ## 已知限制
 
 - **flow_tag 索引已补，但只覆盖 `tag_string_names`**：int 标签（`tag_int_names/values`）目前为空，未写 `_int` 相关记录。

@@ -41,13 +41,16 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
     && CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
     go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" \
       -o /out/alert-migrate ./cmd/alert-migrate \
+    && CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
+    go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" \
+      -o /out/alert-bridge ./cmd/alert-bridge \
     && ls -la /out/ \
-    && test -x /out/alert-api -a -x /out/alert-worker -a -x /out/alert-edge
+    && test -x /out/alert-api -a -x /out/alert-worker -a -x /out/alert-edge -a -x /out/alert-bridge
 
 FROM ${RUN_IMAGE} AS runtime
 # Non-root runtime user (docs/08 security baseline).
 RUN addgroup -S app && adduser -S -G app app
-COPY --from=build /out/alert-api /out/alert-worker /out/alert-edge /out/alert-migrate /usr/local/bin/
+COPY --from=build /out/alert-api /out/alert-worker /out/alert-edge /out/alert-migrate /out/alert-bridge /usr/local/bin/
 
 # Ship the dev config baseline so the image runs out of the box; deployments
 # override via env (env > YAML > default, platform.Config) or by mounting a
